@@ -66,6 +66,8 @@ const label = { mid: "期中考", final: "期末考", total: "學期總成績" }
 const cols = included;
 const hasName = rows.some((r) => r.name);
 const hasKlass = rows.some((r) => r.klass);
+// 選課狀態（status：修課中／撤選／旁聽）；撤選者列出但不計入統計
+const hasStatus = rows.some((r) => r.status);
 // 醒目提示：各次考試佔學期總成績的比重（course.weights = { mid: 35, final: 35 }）
 const weights = course.weights ?? {};
 const calloutHtml = cols
@@ -95,7 +97,7 @@ const rowsHtml = rows
   .sort((a, b) => (/^旁聽/.test(a.id) ? 1 : 0) - (/^旁聽/.test(b.id) ? 1 : 0) || (a.seq ?? 0) - (b.seq ?? 0) || String(a.id).localeCompare(String(b.id)))
   .map(
     (r) =>
-      `<tr><td>${r.id}</td>${hasName ? `<td>${r.name ?? ""}</td>` : ""}${hasKlass ? `<td>${r.klass ?? ""}</td>` : ""}${cols
+      `<tr${r.status === "撤選" ? ' class="w"' : ""}><td>${r.id}</td>${hasName ? `<td>${r.name ?? ""}</td>` : ""}${hasKlass ? `<td>${r.klass ?? ""}</td>` : ""}${hasStatus ? `<td>${r.status ?? ""}</td>` : ""}${cols
         .map((k) => `<td${r[k] !== null && r[k] !== undefined && r[k] < 60 ? ' class="f"' : r.absent ? ' class="a"' : ""}>${r[k] ?? (r.absent ? "缺考" : "—")}</td>`)
         .join("")}</tr>`,
   )
@@ -115,6 +117,7 @@ th,td{border:1px solid #e5e7eb;padding:5px 10px;text-align:center}
 th{background:#f1f5f9;color:#1e3a5f}
 td.f{color:#b91c1c;font-weight:600;background:#fef2f2}
 td.a{color:#9ca3af;background:#f3f4f6}
+tr.w td{color:#9ca3af;background:#f9fafb;font-weight:400}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:12px 0 4px}
 .hist{border:1px solid #e5e7eb;border-radius:4px;padding:12px;background:#fff}
 .ht{font-size:14px;font-weight:600;color:#1e3a5f}.hs{font-size:12px;color:#6b7280;margin-top:2px}
@@ -133,8 +136,8 @@ ${calloutHtml}
 <div class="grid">
 ${histHtml}
 </div>
-<p class="note">橫軸為分數級距（每 10 分一組，90 含以上）；淺色為不及格級距，柱上數字為人數。對照自己的分數，可知在全班的位置。表中不及格分數以紅底標示；缺考者列出但不計入統計。${rows.some((r) => /^旁聽/.test(r.id)) ? "旁聽生列於表末，不計入統計。" : ""}</p>
-<table><thead><tr><th>學號</th>${hasName ? "<th>姓名</th>" : ""}${hasKlass ? "<th>系級</th>" : ""}${cols.map((k) => `<th>${label[k]}</th>`).join("")}</tr></thead>
+<p class="note">橫軸為分數級距（每 10 分一組，90 含以上）；淺色為不及格級距，柱上數字為人數。對照自己的分數，可知在全班的位置。表中不及格分數以紅底標示；缺考者列出但不計入統計。${rows.some((r) => r.status === "撤選") ? "撤選者以灰字列出，不計入統計。" : ""}${rows.some((r) => /^旁聽/.test(r.id)) ? "旁聽生列於表末，不計入統計。" : ""}</p>
+<table><thead><tr><th>學號</th>${hasName ? "<th>姓名</th>" : ""}${hasKlass ? "<th>系級</th>" : ""}${hasStatus ? "<th>選課狀態</th>" : ""}${cols.map((k) => `<th>${label[k]}</th>`).join("")}</tr></thead>
 <tbody>
 ${rowsHtml}
 </tbody></table>
