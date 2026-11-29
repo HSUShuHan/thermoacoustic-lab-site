@@ -2,6 +2,7 @@
 // 身分：學生以 學號@ntut.edu.tw 登入，學號比對 D1 名冊；教師 email 列在 TEACHER_EMAILS。
 // 教室電腦用「課堂模式」（role = classroom）：老師手機掃螢幕上的 QR 核准，或在電腦上用 Google 登入；
 // 只能操作點名，看不到成績與匯出，關閉瀏覽器即失效，最長 3 小時，可從後台遠端登出。
+// 另有「投影片封面點名連結」（/api/class/go/<token>）：只在該課上課時段有效，登入後只能操作那門課。
 // Session：cookie 只放亂數 token，D1 存其 sha256；寫入請求另檢查 Origin（CSRF）。
 import { CAPACITY, findTopic, paramFor, topicList } from "./topics.mjs";
 import { DAY, cookies, fail, json, log, randomToken, redirect, setCookie, sha256 } from "./util.mjs";
@@ -12,6 +13,13 @@ const STATE_COOKIE = "cls_state";
 const PAIR_COOKIE = "cls_pair";
 const CLASSROOM_HOURS = 3;
 const PAIR_MINUTES = 5;
+// 上課時段（台灣時間：星期幾、開始、結束）。投影片連結只在 開始前 30 分～結束後 15 分 有效。
+const CLASS_SLOTS = {
+  dynamics: [[1, "13:10", "15:00"], [3, "14:10", "15:00"]],
+  thermodynamics: [[1, "15:10", "17:00"], [4, "11:10", "12:00"]],
+};
+const LINK_BEFORE_MIN = 30;
+const LINK_AFTER_MIN = 15;
 const STUDENT_DAYS = 180;
 const TEACHER_DAYS = 30;
 const PASS = 60;
@@ -35,19 +43,19 @@ async function currentUser(request, env) {
   const token = cookies(request)[COOKIE];
   if (!token) return null;
   const row = await env.CLASS_DB.prepare(
-    "SELECT token_hash, email, role, expires_at FROM sessions WHERE token_hash = ?",
+    "SELECT token_hash, email, role, expires_at, course FROM sessions WHERE token_hash = ?",
   ).bind(await sha256(token)).first();
   if (!row || row.expires_at < Date.now()) return null;
-  return { email: row.email, role: row.role, sid: studentId(row.email), tokenHash: row.token_hash };
+  return { email: row.email, role: row.role, sid: studentId(row.email), tokenHash: row.token_hash, course: row.course ?? null };
 }
 
-async function startSession(env, email, role, request) {
+async function startSession(env, email, role, request, { course = null, until = null } = {}) {
   const token = randomToken();
   const ttl = role === "classroom" ? CLASSROOM_HOURS * 3600e3 : (role === "teacher" ? TEACHER_DAYS : STUDENT_DAYS) * DAY;
   const now = Date.now();
   await env.CLASS_DB.prepare(
-    "INSERT INTO sessions (token_hash, email, role, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)",
-  ).bind(await sha256(token), email, role, now, now + ttl, (request.headers.get("user-agent") ?? "").slice(0, 300)).run();
+    "INSERT INTO sessions (token_hash, email, role, created_at, expires_at, user_agent, course) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind(await sha256(token), email, role, now, until ? Math.min(until, now + ttl) : now + ttl, (request.headers.get("user-agent") ?? "").slice(0, 300), course).run();
   return setCookie(COOKIE, token, role === "classroom" ? null : ttl / 1000);
 }
 
@@ -165,7 +173,7 @@ async function counts(env, course) {
 }
 
 async function me(env, user) {
-  if (user.role === "teacher" || user.role === "classroom") return json({ email: user.email, role: user.role });
+  if (user.role === "teacher" || user.role === "classroom") return json({ email: user.email, role: user.role, course: user.course });
   const { results: rows } = await env.CLASS_DB.prepare(
     `SELECT r.*, c.name AS course_name, c.semester, c.lab_url, c.phase1_at, c.phase2_at, c.select_end, c.deadline_at,
             g.topic AS my_topic
@@ -372,9 +380,55 @@ async function pairApprove(env, user, body) {
   return json({ ok: true });
 }
 
+// ---------- 投影片封面點名連結 ----------
+
+// 現在若在該課的連結有效時段內，回傳時段結束時間（ms），否則 null
+function slotUntil(course, now = Date.now()) {
+  const t = new Date(now + 8 * 3600e3);
+  const mins = t.getUTCHours() * 60 + t.getUTCMinutes();
+  const toMin = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+  for (const [wd, start, end] of CLASS_SLOTS[course] ?? []) {
+    const from = toMin(start) - LINK_BEFORE_MIN;
+    const to = toMin(end) + LINK_AFTER_MIN;
+    if (t.getUTCDay() === wd && mins >= from && mins <= to) return now + (to - mins) * 60e3;
+  }
+  return null;
+}
+
+async function linkLogin(request, env, token) {
+  const row = await env.CLASS_DB.prepare("SELECT * FROM classroom_links WHERE token_hash = ?").bind(await sha256(token)).first();
+  if (!row) {
+    await log(env, "(投影片連結)", "link-denied", { detail: "連結無效或已作廢" });
+    return redirect("/class/live.html?linkerr=invalid");
+  }
+  const until = slotUntil(row.course);
+  if (!until) {
+    await log(env, row.created_by, "link-denied", { course: row.course, detail: "非上課時段" });
+    return redirect(`/class/live.html?linkerr=time&course=${row.course}`);
+  }
+  const c = await startSession(env, row.created_by, "classroom", request, { course: row.course, until });
+  await env.CLASS_DB.prepare("UPDATE classroom_links SET uses = uses + 1, last_used_at = ? WHERE course = ?").bind(Date.now(), row.course).run();
+  await log(env, row.created_by, "login", { course: row.course, detail: `classroom（投影片連結）${(request.headers.get("user-agent") ?? "").slice(0, 80)}` });
+  return redirect(`/class/live.html?course=${row.course}`, { "set-cookie": c });
+}
+
+async function links(env) {
+  const { results } = await env.CLASS_DB.prepare(
+    "SELECT c.slug AS course, c.name, l.created_at, l.created_by, l.last_used_at, l.uses FROM courses c LEFT JOIN classroom_links l ON l.course = c.slug ORDER BY c.slug",
+  ).all();
+  return json({ links: results.map((r) => ({ ...r, active: r.created_at !== null, slots: CLASS_SLOTS[r.course] ?? [] })), before: LINK_BEFORE_MIN, after: LINK_AFTER_MIN });
+}
+
+async function revokeLink(env, user, body) {
+  const res = await env.CLASS_DB.prepare("DELETE FROM classroom_links WHERE course = ?").bind(body?.course ?? "").run();
+  await env.CLASS_DB.prepare("DELETE FROM sessions WHERE role = 'classroom' AND course = ?").bind(body?.course ?? "").run();
+  await log(env, user.email, "link-revoke", { course: body?.course, detail: res.meta.changes ? "已作廢" : "本來就沒有連結" });
+  return json({ ok: true });
+}
+
 async function classroomSessions(env) {
   const { results } = await env.CLASS_DB.prepare(
-    "SELECT substr(token_hash, 1, 12) AS id, email, created_at, expires_at, user_agent FROM sessions WHERE role = 'classroom' AND expires_at > ? ORDER BY created_at DESC",
+    "SELECT substr(token_hash, 1, 12) AS id, email, created_at, expires_at, user_agent, course FROM sessions WHERE role = 'classroom' AND expires_at > ? ORDER BY created_at DESC",
   ).bind(Date.now()).all();
   return json({ sessions: results });
 }
@@ -396,6 +450,7 @@ export async function handleClassApi(request, env, url) {
 
   if (path === "/auth/login" && method === "GET") return login(request, env, url);
   if (path === "/auth/callback" && method === "GET") return callback(request, env, url);
+  if (path.startsWith("/go/") && method === "GET") return linkLogin(request, env, path.slice(4));
 
   if (method === "POST" && request.headers.get("origin") !== url.origin) return fail(403, "origin", "來源不符。");
 
@@ -424,6 +479,8 @@ export async function handleClassApi(request, env, url) {
     if (path === "/pair/info" && method === "GET") return pairInfo(env, url);
     if (path === "/pair/approve" && method === "POST") return pairApprove(env, user, body);
     if (path === "/admin/classrooms" && method === "GET") return classroomSessions(env);
+    if (path === "/admin/links" && method === "GET") return links(env);
+    if (path === "/admin/links/revoke" && method === "POST") return revokeLink(env, user, body);
     if (path === "/admin/classrooms/logout" && method === "POST") return classroomLogout(env, user, body);
   }
   return fail(404, "not-found", "找不到這個功能。");

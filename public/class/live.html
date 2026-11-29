@@ -123,6 +123,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2v
     <div class="qr"><div id="pair-qr"></div></div>
     <div>
       <h1 style="font-size:clamp(26px,4.5vh,48px)">教室電腦登入</h1>
+      <div id="linkerr" class="note warn hidden"></div>
       <p class="howto">用<b>已登入教師帳號的手機</b>掃描左邊的 QR，<br>確認手機上顯示的比對碼與這裡相同後按「允許」。</p>
       <div class="code-label" style="margin-top:3vh">比對碼</div>
       <div class="match" id="pair-match">··</div>
@@ -235,6 +236,16 @@ function qrSvg(text) {
   q.make();
   return q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
 }
+
+// 投影片封面連結帶來的課程／錯誤
+const params = new URLSearchParams(location.search);
+if (params.get("course")) { try { sessionStorage.setItem("live-course", params.get("course")); } catch {} }
+const LINKERR = {
+  time: "投影片上的點名連結只在上課時段（上課前 30 分鐘到下課後 15 分鐘）有效。現在請改用手機掃下面的 QR 登入。",
+  invalid: "投影片上的點名連結已作廢或不正確。請改用手機掃下面的 QR 登入，之後再重新產生連結。",
+};
+if (LINKERR[params.get("linkerr")]) { $("#linkerr").textContent = LINKERR[params.get("linkerr")]; $("#linkerr").classList.remove("hidden"); }
+if (params.has("course") || params.has("linkerr")) history.replaceState(null, "", "/class/live");
 
 // ---------- 配對登入 ----------
 let pairTimer = null;
@@ -470,7 +481,7 @@ async function boot() {
   clearInterval(pairTimer);
   $("#pair").classList.add("hidden");
   $("#app").classList.remove("hidden");
-  $("#who").innerHTML = `${esc(me.email)}${me.role === "classroom" ? " · 課堂模式" : ""}<button class="btn sm" id="logout">登出</button>`;
+  $("#who").innerHTML = `${esc(me.email)}${me.role === "classroom" ? ` · 課堂模式${me.course ? "（投影片連結）" : ""}` : ""}<button class="btn sm" id="logout">登出</button>`;
   $("#logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
   await loadCourses();
   await refresh();

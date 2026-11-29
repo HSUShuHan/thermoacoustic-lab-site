@@ -59,7 +59,7 @@ async function rollCall(env, id) {
 
 // ---------- 老師（教師帳號或教室電腦） ----------
 
-async function courseList(env) {
+async function courseList(env, user) {
   const now = Date.now();
   const { results: courses } = await env.CLASS_DB.prepare(
     `SELECT c.slug, c.name, c.klass,
@@ -70,7 +70,7 @@ async function courseList(env) {
   const { results: rooms } = await env.CLASS_DB.prepare("SELECT id, name, radius_m, lat IS NOT NULL AS located, updated_at FROM rooms ORDER BY id").all();
   const wd = taipeiWeekday(now);
   return json({
-    courses: courses.map((c) => ({ ...c, defaultRoom: DEFAULT_ROOM[c.slug]?.[wd] ?? null, today: Boolean(DEFAULT_ROOM[c.slug]?.[wd]) })),
+    courses: courses.filter((c) => !user.course || c.slug === user.course).map((c) => ({ ...c, defaultRoom: DEFAULT_ROOM[c.slug]?.[wd] ?? null, today: Boolean(DEFAULT_ROOM[c.slug]?.[wd]) })),
     rooms,
   });
 }
@@ -428,8 +428,14 @@ export async function handleAttend(request, env, url, user, body, path) {
     if (path === "/attend/status" && method === "GET") return studentStatus(env, user);
     if (path === "/attend/checkin" && method === "POST") return checkin(request, env, user, body);
   }
+  if (staff && user.course) {
+    // 投影片連結登入的課堂模式只能操作那一門課
+    const id = body?.id ?? url.searchParams.get("id");
+    const course = id ? (await rollCall(env, id))?.course : body?.course ?? url.searchParams.get("course");
+    if (course && course !== user.course) return fail(403, "other-course", "這台電腦是用另一門課的投影片連結登入的，只能操作那門課的點名。");
+  }
   if (staff) {
-    if (path === "/attend/courses" && method === "GET") return courseList(env);
+    if (path === "/attend/courses" && method === "GET") return courseList(env, user);
     if (path === "/attend/open" && method === "POST") return open(env, user, body);
     if (path === "/attend/live" && method === "GET") return live(env, url);
     if (path === "/attend/close" && method === "POST") return setClose(env, user, body, false);
