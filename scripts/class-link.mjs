@@ -37,13 +37,15 @@ const host = remote ? "https://thermoacoustictw.org" : "http://localhost:8788";
 writeFileSync(out, `% 自動產生（${new Date().toISOString().slice(0, 10)}）：${course} 課堂點名連結，教師版投影片封面右下角的「開始點名」。
 % 連結本身是登入憑證：勿外流、勿放進學生版或網站。只在上課時段有效；外流時到教師後台作廢，再重跑
 %   node scripts/class-link.mjs --course ${course} --out <這個檔> --remote
-% 並重新編譯教師版投影片。slide.tex 只在 jobname = slide 時載入本檔。
-\\addtobeamertemplate{title page}{}{%
+% 並重新編譯教師版投影片。slide.tex 只在 jobname = slide 時載入本檔（否則 \\rollcallbutton 為空）。
+\\newcommand{\\rollcallbutton}{%
   \\begin{tikzpicture}[remember picture,overlay]
     \\node[anchor=south east, xshift=-7mm, yshift=9mm, fill=white, draw=red!75!black, line width=1pt,
           inner xsep=10pt, inner ysep=6pt, text=red!75!black, font=\\large\\bfseries]
       at (current page.south east) {\\href{${host}/api/class/go/${token}}{開始點名}};
   \\end{tikzpicture}%
 }
+% sintef 版型（動力學）自動放在標題頁；自繪封面（熱力學）在封面 frame 內呼叫 \\rollcallbutton
+\\addtobeamertemplate{title page}{}{\\rollcallbutton}
 `);
 console.log(`✓ ${course} 點名連結已${remote ? "更新到正式站" : "寫入本機 D1"}，舊連結失效。tex：${out}`);
