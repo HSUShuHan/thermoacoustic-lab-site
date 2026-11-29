@@ -248,6 +248,42 @@ async function studentStatus(env, user) {
   return json({ open, totals });
 }
 
+// 判斷位置：在範圍內＝present；定位失敗或太遠＝pending（只算距離，不存座標）
+function judge(rc, body) {
+  const lat = num(body?.lat);
+  const lng = num(body?.lng);
+  const acc = num(body?.accuracy);
+  if (lat === null || lng === null) return { status: "pending", reason: `nofix:${String(body?.geoError ?? "unknown").slice(0, 20)}`, dist: null, acc };
+  if (rc.lat === null || rc.lat === undefined) return { status: "present", reason: "room-unset", dist: null, acc }; // 教室還沒設定座標：只憑現場碼
+  const dist = distanceM(lat, lng, rc.lat, rc.lng);
+  const ok = dist <= rc.radius_m + Math.min(acc ?? GPS_SLACK_M, GPS_SLACK_M);
+  return { status: ok ? "present" : "pending", reason: ok ? null : "far", dist, acc };
+}
+
+async function matchCode(calls, code, now) {
+  const w = Math.floor(now / CODE_MS);
+  for (const c of calls) {
+    for (let k = 0; k <= CODE_GRACE; k++) if ((await codeAt(c.secret, w - k)) === code) return c;
+  }
+  return null;
+}
+
+// 老師試簽：用教師帳號在手機上走一次簽到流程，檢查現場碼與距離，不寫入出席紀錄
+async function testCheckin(env, body) {
+  const now = Date.now();
+  const { results: calls } = await env.CLASS_DB.prepare(
+    `SELECT rc.*, rm.lat, rm.lng, rm.radius_m, rm.name AS room_name, c.name AS course_name
+       FROM roll_calls rc JOIN courses c ON c.slug = rc.course LEFT JOIN rooms rm ON rm.id = rc.room
+      WHERE rc.opened_at <= ? AND rc.closes_at > ?`,
+  ).bind(now, now).all();
+  if (!calls.length) return fail(409, "no-rollcall", "目前沒有進行中的點名。");
+  const rc = await matchCode(calls, String(body?.code ?? "").replace(/\D/g, ""), now);
+  if (!rc) return fail(400, "bad-code", "現場碼不對或已過期，請輸入螢幕上「目前」的 4 位數。");
+  const j = judge(rc, body);
+  const round = (v) => (v === null ? null : Math.round(v));
+  return json({ test: true, status: j.status, reason: j.reason, course: rc.course_name, room: rc.room_name, distance: round(j.dist), accuracy: round(j.acc), radius: rc.radius_m });
+}
+
 async function checkin(request, env, user, body) {
   const now = Date.now();
   const { results: calls } = await env.CLASS_DB.prepare(
@@ -266,12 +302,7 @@ async function checkin(request, env, user, body) {
   }
 
   const code = String(body?.code ?? "").replace(/\D/g, "");
-  const w = Math.floor(now / CODE_MS);
-  let rc = null;
-  for (const c of calls) {
-    for (let k = 0; k <= CODE_GRACE && !rc; k++) if ((await codeAt(c.secret, w - k)) === code) rc = c;
-    if (rc) break;
-  }
+  const rc = await matchCode(calls, code, now);
   if (!rc) {
     await log(env, user.email, "checkin-badcode", { course: calls[0].course, sid: user.sid, detail: code || "(空白)" });
     return fail(400, "bad-code", "現場碼不對或已過期，請輸入螢幕上「目前」的 4 位數。");
@@ -295,25 +326,7 @@ async function checkin(request, env, user, body) {
     return json({ error: "shared-device", message: "這支手機這堂課已經幫另一位同學簽到過了。請用自己的手機簽到，或下課找老師。" }, 409, headers);
   }
 
-  // GPS 判定（只算距離，不存座標）
-  const lat = num(body?.lat);
-  const lng = num(body?.lng);
-  const acc = num(body?.accuracy);
-  let status = "present";
-  let reason = null;
-  let dist = null;
-  if (lat === null || lng === null) {
-    status = "pending";
-    reason = `nofix:${String(body?.geoError ?? "unknown").slice(0, 20)}`;
-  } else if (rc.lat === null || rc.lat === undefined) {
-    reason = "room-unset"; // 教室還沒設定座標：只憑現場碼
-  } else {
-    dist = distanceM(lat, lng, rc.lat, rc.lng);
-    if (dist > rc.radius_m + Math.min(acc ?? GPS_SLACK_M, GPS_SLACK_M)) {
-      status = "pending";
-      reason = "far";
-    }
-  }
+  const { status, reason, dist, acc } = judge(rc, body);
   const round = (v) => (v === null ? null : Math.round(v));
   try {
     await env.CLASS_DB.prepare(
@@ -353,6 +366,7 @@ export async function handleAttend(request, env, url, user, body, path) {
     if (path === "/attend/spot-result" && method === "POST") return spotResult(env, user, body);
   }
   if (user.role === "teacher") {
+    if (path === "/attend/checkin" && method === "POST") return testCheckin(env, body);
     if (path === "/rooms/set" && method === "POST") return setRoom(env, user, body);
     if (path === "/attend/history" && method === "GET") return history(env, url);
     if (path === "/attend/export.csv" && method === "GET") return exportCsv(env, url);

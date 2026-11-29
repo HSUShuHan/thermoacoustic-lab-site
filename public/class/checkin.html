@@ -103,7 +103,12 @@ async function submit(code) {
   $("#go").textContent = "送出中…";
   try {
     const r = await api("/attend/checkin", { code, ...pos });
-    if (r.status === "present") {
+    if (r.test) {
+      const where = r.distance != null ? `距離 ${esc(r.room)} 約 ${r.distance} m（精度 ±${r.accuracy ?? "?"} m，範圍 ${r.radius} m）`
+        : r.reason === "room-unset" ? `${esc(r.room ?? "未指定教室")} 尚未設定座標，只檢查現場碼` : `沒有取得位置（${esc(r.reason)}）`;
+      show(r.status === "present" ? "ok" : "wait", `<div class="muted small">試簽 · ${esc(r.course)}</div>
+        <div class="big">${r.status === "present" ? "學生會是：已簽到" : "學生會是：待老師確認"}</div><div class="small">${where}。現場碼正確。</div>`);
+    } else if (r.status === "present") {
       show("ok", `<div class="muted small">${esc(r.course)}${r.room ? ` · ${esc(r.room)}` : ""}</div><div class="big">已簽到</div>
         <div class="muted small">${r.already ? "你這堂課已經簽到過了。" : r.distance != null ? `距離教室約 ${r.distance} m。` : ""}</div>`);
       $("#form").classList.add("hidden");
@@ -137,9 +142,14 @@ $("#login").onclick = () => { location.href = `/api/class/auth/login?next=${enco
     $("#guest").classList.remove("hidden");
     return;
   }
-  if (me.role !== "student") { location.href = me.role === "teacher" ? "/class/admin.html" : "/class/live.html"; return; }
-  $("#who").innerHTML = `${esc(me.name)} ${esc(me.sid)}`;
-  $("#hello").textContent = `${me.name}，你好。`;
+  if (me.role === "classroom") { location.href = "/class/live.html"; return; }
+  if (me.role === "teacher") {
+    $("#who").textContent = me.email;
+    $("#hello").innerHTML = "老師試簽：走一次學生的簽到流程，檢查現場碼與距離，<b>不會寫入出席紀錄</b>。";
+  } else {
+    $("#who").innerHTML = `${esc(me.name)} ${esc(me.sid)}`;
+    $("#hello").textContent = `${me.name}，你好。`;
+  }
   $("#app").classList.remove("hidden");
   // 掃 QR 進來的直接送出；手動打開的等輸入
   if (urlCode.length === 4) {
