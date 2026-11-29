@@ -46,7 +46,7 @@ const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
 const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者優先）", phase2: "第二階段（全班）", closed: "選題已截止" };
 const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程",
-  "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次" };
+  "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次", "rollcall-delete": "刪除點名" };
 const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
 function toast(msg, err = false) {
@@ -219,7 +219,8 @@ function renderAttend() {
     <p class="muted small">直接改下拉選單就會儲存。「待確認」是定位失敗或距離太遠但現場碼正確的同學。滑鼠停在格子上可看距離與精度。點名加分規則未定，這裡只記錄出席。
       <a href="/api/class/attend/export.csv?course=${course}">下載出席表 CSV</a> · <a href="/api/class/attend/records.csv?course=${course}">下載明細（含座標，查證用）</a></p>
     ${d.calls.length ? `<div class="scroll"><table>
-      <thead><tr><th>學號</th><th>姓名</th>${d.calls.map((c) => `<th title="${esc(c.room_name ?? "未指定教室")} · ${esc(c.opened_by)}">${md(c.opened_at)}<br><span class="muted">${hm(c.opened_at)} · ${callPresent(c)} 人</span></th>`).join("")}<th>出席</th></tr></thead>
+      <thead><tr><th>學號</th><th>姓名</th>${d.calls.map((c) => `<th title="${esc(c.room_name ?? "未指定教室")} · ${esc(c.opened_by)}">${md(c.opened_at)}<br><span class="muted">${hm(c.opened_at)} · ${callPresent(c)} 人</span><br><span class="muted">${esc(c.room_name ?? "未指定教室")}</span>
+        <br><button class="btn sm danger" style="padding:0 6px;font-size:11px;margin-top:2px" data-delcall="${c.id}" data-label="${md(c.opened_at)} ${hm(c.opened_at)}">刪除</button></th>`).join("")}<th>出席</th></tr></thead>
       <tbody>${d.roster.map((s) => `<tr class="${s.status === "active" ? "" : "withdrawn"}">
         <td class="num">${s.sid}</td><td style="white-space:nowrap">${esc(s.name)}</td>
         ${s.status === "active" ? d.calls.map((c) => cell(c, s)).join("") : d.calls.map(() => "<td></td>").join("")}
@@ -269,6 +270,12 @@ document.addEventListener("change", async (ev) => {
 document.addEventListener("click", async (ev) => {
   const here = ev.target.closest("[data-here]");
   const kick = ev.target.closest("[data-kick]");
+  const del = ev.target.closest("[data-delcall]");
+  if (del) {
+    if (!confirm(`刪除 ${del.dataset.label} 這場點名？這場的出席紀錄會一起刪除，無法復原。`)) return;
+    try { await api("/attend/delete", { id: Number(del.dataset.delcall) }); toast("已刪除"); } catch (e) { toast(e.message, true); }
+    return loadAttend();
+  }
   if (here) {
     const room = att.rooms.find((r) => r.id === here.dataset.here);
     if (!navigator.geolocation) return toast("這個瀏覽器不支援定位", true);

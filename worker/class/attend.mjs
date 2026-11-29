@@ -256,6 +256,20 @@ async function exportCsv(env, url) {
   });
 }
 
+// 刪除整場點名（測試或開錯場），連同出席紀錄
+async function remove(env, user, body) {
+  const rc = await rollCall(env, body?.id);
+  if (!rc) return fail(404, "no-rollcall", "沒有這次點名。");
+  const n = await env.CLASS_DB.prepare("SELECT COUNT(*) AS n FROM attendance WHERE roll_call = ?").bind(rc.id).first();
+  await env.CLASS_DB.batch([
+    env.CLASS_DB.prepare("DELETE FROM attendance WHERE roll_call = ?").bind(rc.id),
+    env.CLASS_DB.prepare("DELETE FROM roll_calls WHERE id = ?").bind(rc.id),
+  ]);
+  const t = new Date(rc.opened_at + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
+  await log(env, user.email, "rollcall-delete", { course: rc.course, detail: `#${rc.id} ${t} ${rc.room_name ?? ""}（${n.n} 筆出席紀錄）` });
+  return json({ ok: true });
+}
+
 // 查證用明細：每筆簽到一行，含座標
 async function recordsCsv(env, url) {
   const course = url.searchParams.get("course");
@@ -430,6 +444,7 @@ export async function handleAttend(request, env, url, user, body, path) {
     if (path === "/attend/history" && method === "GET") return history(env, url);
     if (path === "/attend/export.csv" && method === "GET") return exportCsv(env, url);
     if (path === "/attend/records.csv" && method === "GET") return recordsCsv(env, url);
+    if (path === "/attend/delete" && method === "POST") return remove(env, user, body);
   }
   return null;
 }
