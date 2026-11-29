@@ -53,7 +53,7 @@ const num = (v) => (v === null || v === undefined || v === "" ? null : Number.is
 
 async function rollCall(env, id) {
   return env.CLASS_DB.prepare(
-    "SELECT rc.*, rm.name AS room_name, rm.lat, rm.lng, rm.radius_m, c.name AS course_name FROM roll_calls rc JOIN courses c ON c.slug = rc.course LEFT JOIN rooms rm ON rm.id = rc.room WHERE rc.id = ?",
+    "SELECT rc.*, rm.name AS room_name, rm.lat, rm.lng, rm.radius_m, c.name AS course_name, c.klass AS course_klass FROM roll_calls rc JOIN courses c ON c.slug = rc.course LEFT JOIN rooms rm ON rm.id = rc.room WHERE rc.id = ?",
   ).bind(Number(id)).first();
 }
 
@@ -128,7 +128,7 @@ async function live(env, url) {
     testPoint: located && rc.test_lat !== null && distanceM(rc.test_lat, rc.test_lng, rc.lat, rc.lng) <= near ? { lat: rc.test_lat, lng: rc.test_lng } : null,
     roster: results.map(({ sid, name, klass, status, reason, distance_m }) => ({ sid, name, klass, status, reason, distance_m })),
     rollCall: {
-      id: rc.id, course: rc.course, courseName: rc.course_name, room: rc.room, roomName: rc.room_name,
+      id: rc.id, course: rc.course, courseName: rc.course_name, klass: rc.course_klass, room: rc.room, roomName: rc.room_name,
       roomLocated: rc.lat !== null, openedAt: rc.opened_at, closesAt: rc.closes_at, open: isOpen(rc, now),
     },
     now,
