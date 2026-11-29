@@ -107,7 +107,7 @@ async function live(env, url) {
   const w = Math.floor(now / CODE_MS);
   if (!isOpen(rc, now)) await clearPositions(env, now);
   const { results } = await env.CLASS_DB.prepare(
-    `SELECT r.sid, r.name, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.lat, a.lng
+    `SELECT r.sid, r.name, r.klass, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.lat, a.lng
        FROM roster r LEFT JOIN attendance a ON a.roll_call = ? AND a.sid = r.sid
       WHERE r.course = ? AND r.status = 'active' ORDER BY r.sid`,
   ).bind(rc.id, rc.course).all();
@@ -125,7 +125,7 @@ async function live(env, url) {
     points,
     outside: located ? withPos.length - points.length : 0,
     testPoint: located && rc.test_lat !== null && distanceM(rc.test_lat, rc.test_lng, rc.lat, rc.lng) <= near ? { lat: rc.test_lat, lng: rc.test_lng } : null,
-    roster: results.map(({ sid, name, status, reason, distance_m }) => ({ sid, name, status, reason, distance_m })),
+    roster: results.map(({ sid, name, klass, status, reason, distance_m }) => ({ sid, name, klass, status, reason, distance_m })),
     rollCall: {
       id: rc.id, course: rc.course, courseName: rc.course_name, room: rc.room, roomName: rc.room_name,
       roomLocated: rc.lat !== null, openedAt: rc.opened_at, closesAt: rc.closes_at, open: isOpen(rc, now),

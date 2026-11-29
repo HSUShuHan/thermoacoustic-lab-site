@@ -46,7 +46,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2v
 .closed { color: var(--accent-700); font-weight: 600; font-size: clamp(22px, 4vh, 44px); }
 /* 右欄：地圖＋名單 */
 .right { display: flex; flex-direction: column; gap: 1.2vh; min-height: 0; min-width: 0; }
-.map-wrap { position: relative; height: 34vh; min-height: 180px; border: 1px solid var(--gray-200); border-radius: 4px; overflow: hidden; background: var(--gray-50); flex-shrink: 0; }
+.map-wrap { position: relative; height: 28vh; min-height: 180px; border: 1px solid var(--gray-200); border-radius: 4px; overflow: hidden; background: var(--gray-50); flex-shrink: 0; }
 #map { position: absolute; inset: 0; }
 #map .leaflet-tile-pane { filter: grayscale(1) contrast(.92) brightness(1.04); }
 .map-note { position: absolute; left: 8px; top: 8px; z-index: 500; background: rgba(255,255,255,.92); border: 1px solid var(--gray-200); border-radius: 2px; padding: 4px 10px; font-size: clamp(12px, 1.7vh, 18px); color: var(--gray-700); }
@@ -56,8 +56,12 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2v
 .legend i.p { background: var(--brand-800); border-color: var(--brand-800); }
 .legend i.w { background: #fff; border: 2px solid var(--accent-600); }
 .legend i.a { background: #fff; border-color: var(--accent-700); }
-.roster { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(76px, 8.2vw, 130px), 1fr)); gap: 5px; align-content: start; }
-.nm { font: inherit; font-size: clamp(13px, 1.95vh, 21px); padding: .55vh 4px; border: 1px solid var(--gray-200); background: var(--gray-50); color: var(--gray-400); border-radius: 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.roster { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(84px, 7vw, 130px), 1fr)); gap: 5px; align-content: start; }
+.kl { display: flex; flex-direction: column; justify-content: center; padding: 0 4px; font-size: clamp(12px, 1.7vh, 19px); font-weight: 600; color: var(--brand-800); border-left: 3px solid var(--brand-800); line-height: 1.25; }
+.kl small { font-weight: 400; color: var(--gray-500); font-size: .85em; }
+.nm b { display: block; font-weight: inherit; font-size: clamp(13px, 1.9vh, 21px); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; }
+.nm span { display: block; font-family: var(--font-mono); font-size: clamp(10px, 1.45vh, 16px); line-height: 1.3; opacity: .8; }
+.nm { font: inherit; padding: .4vh 4px; border: 1px solid var(--gray-200); background: var(--gray-50); color: var(--gray-400); border-radius: 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .nm.present { background: var(--brand-800); border-color: var(--brand-800); color: #fff; cursor: default; }
 .nm.pending { background: #fff; border: 2px solid var(--accent-600); color: var(--accent-700); font-weight: 600; }
 .nm.absent { background: #fff; border-color: var(--accent-700); color: var(--accent-700); text-decoration: line-through; }
@@ -339,7 +343,14 @@ function renderRoster(d) {
   const n = (s) => d.roster.filter((r) => (r.status ?? null) === s).length;
   $("#legend").innerHTML = `<span><i class="p"></i>已簽到 ${n("present")}</span><span><i class="w"></i>待確認 ${n("pending")}</span>
     <span><i></i>未簽到 ${n(null)}</span>${n("absent") ? `<span><i class="a"></i>缺席 ${n("absent")}</span>` : ""}`;
-  $("#roster").innerHTML = d.roster.map((r) => `<button class="nm ${r.status ?? ""}" data-roster="${r.sid}" title="${esc(r.name)} ${r.sid.slice(-3)}${r.status === "pending" ? ` · ${esc(reasonText(r))}` : ""}">${esc(r.name)}</button>`).join("");
+  // 依系級分組（照學號順序第一次出現的順序），組名放在該組第一格
+  const groups = new Map();
+  for (const r of d.roster) {
+    if (!groups.has(r.klass)) groups.set(r.klass, []);
+    groups.get(r.klass).push(r);
+  }
+  $("#roster").innerHTML = [...groups].map(([klass, rs]) => `<div class="kl">${esc(klass)}<small>${rs.length} 人</small></div>` +
+    rs.map((r) => `<button class="nm ${r.status ?? ""}" data-roster="${r.sid}" title="${esc(r.name)} ${r.sid}${r.status === "pending" ? ` · ${esc(reasonText(r))}` : ""}"><b>${esc(r.name)}</b><span>${r.sid}</span></button>`).join("")).join("");
 }
 
 let map = null, roomLayer = null, pointLayer = null, mapKey = null, roomBounds = null;
