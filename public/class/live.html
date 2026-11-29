@@ -48,9 +48,11 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2v
 .right { display: flex; flex-direction: column; gap: 1.2vh; min-height: 0; min-width: 0; }
 .map-wrap { position: relative; height: 28vh; min-height: 180px; border: 1px solid var(--gray-200); border-radius: 4px; overflow: hidden; background: var(--gray-50); flex-shrink: 0; }
 #map { position: absolute; inset: 0; }
-#map .leaflet-tile-pane { filter: grayscale(1) contrast(.92) brightness(1.04); }
 .right.mapbig .map-wrap { flex: 1; height: auto; }
 .right.mapbig .roster, .right.mapbig .legend { display: none; }
+#map .leaflet-control-layers { font: inherit; font-size: clamp(13px, 1.7vh, 18px); border-radius: 2px; }
+#map .leaflet-control-layers-toggle { width: 44px; height: 44px; }
+#map .leaflet-control-layers-expanded { padding: 6px 12px; }
 #map .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 26px; color: var(--brand-800); }
 .map-tools { position: absolute; left: 8px; bottom: 8px; z-index: 500; display: flex; gap: 6px; }
 .map-tools button { font: inherit; font-size: clamp(13px, 1.7vh, 18px); background: #fff; border: 1px solid var(--gray-300); color: var(--brand-800); border-radius: 2px; padding: 5px 12px; cursor: pointer; }
@@ -392,7 +394,17 @@ function renderMap(d) {
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, scrollWheelZoom: true, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 });
     L.control.zoom({ position: "topright", zoomInTitle: "放大", zoomOutTitle: "縮小" }).addTo(map);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    // 底圖：OSM 標準（彩色）或 CARTO Voyager（較淡）；選擇記在這台電腦
+    const bases = {
+      "街道（OpenStreetMap）": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }),
+      "簡潔（CARTO）": L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+        maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" }),
+    };
+    let saved = null;
+    try { saved = localStorage.getItem("live-basemap"); } catch {}
+    (bases[saved] ?? bases["街道（OpenStreetMap）"]).addTo(map);
+    L.control.layers(bases, null, { position: "topright" }).addTo(map);
+    map.on("baselayerchange", (e) => { try { localStorage.setItem("live-basemap", e.name); } catch {} });
     pointLayer = L.layerGroup().addTo(map);
   }
   const { lat, lng, radius, view } = d.room;
