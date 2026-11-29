@@ -1,21 +1,21 @@
 {
   "semester": "115-1",
-  "generated": "2026-11-06",
+  "generated": "2026-11-29",
   "included": [
     "mid"
   ],
   "public": [],
   "stats": {
     "mid": {
-      "n": 33,
-      "mean": 26.3,
+      "n": 16,
+      "mean": 37.5,
       "sd": 17.8,
-      "fail": 31,
+      "fail": 14,
       "bins": [
-        5,
-        8,
-        8,
-        7,
+        0,
+        1,
+        4,
+        6,
         2,
         1,
         1,
