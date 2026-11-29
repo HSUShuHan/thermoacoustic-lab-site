@@ -22,6 +22,15 @@
     <p class="muted">只有列為教師的帳號可以進入。</p>
   </section>
 
+  <section id="classroom" class="hidden">
+    <h1>教師後台</h1>
+    <div class="note warn">這個瀏覽器目前是<b>教室電腦的課堂模式</b>（只能操作點名），看不到後台與點名紀錄。</div>
+    <p>要看點名紀錄：用手機開這個網址，或在這台電腦登出課堂模式後改用教師帳號登入。</p>
+    <p><button class="btn" id="switch">登出課堂模式，改用教師帳號登入</button>
+      <a class="btn outline" href="/class/live.html" style="text-decoration:none;margin-left:8px">回點名頁</a></p>
+    <p class="muted small">在學校電腦上改用教師帳號登入後，記得用完按右上角登出。</p>
+  </section>
+
   <section id="app" class="hidden">
     <div class="tabs" role="tablist" id="modes" style="border-bottom:0;margin:0">
       <button role="tab" data-mode="lab" style="font-size:20px;font-family:var(--font-serif)">實驗作業</button>
@@ -315,6 +324,15 @@ $("#login").onclick = () => { location.href = "/api/class/auth/login?as=teacher&
 (async () => {
   try {
     const me = await api("/me");
+    if (me.role === "classroom") {
+      $("#classroom").classList.remove("hidden");
+      $("#switch").onclick = async () => {
+        await api("/auth/logout", {});
+        try { localStorage.setItem("cls-mode", "attend"); } catch {}
+        location.href = "/api/class/auth/login?next=/class/admin.html";
+      };
+      return;
+    }
     if (me.role !== "teacher") { location.href = "/class/"; return; }
     $("#who").innerHTML = `${esc(me.email)}<button class="btn sm" id="logout">登出</button>`;
     $("#logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
