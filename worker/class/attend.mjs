@@ -1,7 +1,8 @@
 // 點名（/api/class/attend/*、/api/class/rooms/*）。
 // 流程：老師在投影頁開始點名 → 螢幕顯示每 15 秒輪換的 4 位數現場碼與 QR → 學生手機輸入或掃碼，
 // 連同 GPS 送出。伺服器比對現場碼，並計算與教室的距離：在範圍內＝出席；定位失敗或太遠＝待老師確認。
-// 學生經緯度只用來算距離，不寫入資料庫。同一次點名一支手機只能幫一位同學簽到（裝置 cookie）。
+// 學生經緯度只在點名進行中暫存（投影頁地圖用），點名結束即清除；長期只留距離與精度。
+// 地圖只送教室附近的點且不帶姓名，範圍外的人只給人數。同一次點名一支手機只能幫一位同學簽到（裝置 cookie）。
 // 簽到後老師可隨機抽點，不在場者改為缺席。
 import { cookies, fail, json, log, randomToken, setCookie, sha256 } from "./util.mjs";
 
@@ -12,6 +13,8 @@ const GPS_SLACK_M = 100; // 定位精度最多補償 100 m，避免精度很差�
 const DEVICE_COOKIE = "cld";
 const DEVICE_DAYS = 400;
 const LIVE_WINDOW = 6 * 3600e3; // 投影頁重新整理時，接回 6 小時內最近一次點名
+const MAP_FACTOR = 3; // 地圖只顯示距教室 3 倍半徑（至少 300 m）內的點
+const MAP_MIN_M = 300;
 
 // 預設教室（台灣時間星期幾 → 教室），投影頁可改。
 const DEFAULT_ROOM = {
@@ -37,6 +40,14 @@ function distanceM(lat1, lng1, lat2, lng2) {
 }
 
 const isOpen = (rc, now = Date.now()) => rc.opened_at <= now && now < rc.closes_at;
+
+// 已結束的點名，學生位置一律清除
+async function clearPositions(env, now = Date.now()) {
+  await env.CLASS_DB.prepare(
+    "UPDATE attendance SET lat = NULL, lng = NULL WHERE lat IS NOT NULL AND roll_call IN (SELECT id FROM roll_calls WHERE closes_at <= ?)",
+  ).bind(now).run();
+  await env.CLASS_DB.prepare("UPDATE roll_calls SET test_lat = NULL, test_lng = NULL WHERE test_lat IS NOT NULL AND closes_at <= ?").bind(now).run();
+}
 const num = (v) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 async function rollCall(env, id) {
@@ -72,6 +83,7 @@ async function open(env, user, body) {
   const now = Date.now();
   // 同一門課同時只會有一場點名
   await env.CLASS_DB.prepare("UPDATE roll_calls SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, course, now).run();
+  await clearPositions(env, now);
   const res = await env.CLASS_DB.prepare(
     "INSERT INTO roll_calls (course, room, secret, opened_at, closes_at, opened_by) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(course, room || null, randomToken(), now, now + minutes * 60e3, user.email).run();
@@ -93,13 +105,27 @@ async function live(env, url) {
   if (!rc) return fail(404, "no-rollcall", "沒有這次點名。");
   const now = Date.now();
   const w = Math.floor(now / CODE_MS);
+  if (!isOpen(rc, now)) await clearPositions(env, now);
   const { results } = await env.CLASS_DB.prepare(
-    `SELECT r.sid, r.name, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at
+    `SELECT r.sid, r.name, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.lat, a.lng
        FROM roster r LEFT JOIN attendance a ON a.roll_call = ? AND a.sid = r.sid
       WHERE r.course = ? AND r.status = 'active' ORDER BY r.sid`,
   ).bind(rc.id, rc.course).all();
   const by = (s) => results.filter((r) => r.status === s);
+  // 地圖：教室附近的點（不帶姓名），範圍外只給人數
+  const located = rc.lat !== null;
+  const near = located ? Math.max(rc.radius_m * MAP_FACTOR, MAP_MIN_M) : 0;
+  const withPos = results.filter((r) => r.lat !== null && r.lat !== undefined);
+  const points = located
+    ? withPos.filter((r) => distanceM(r.lat, r.lng, rc.lat, rc.lng) <= near).map((r) => ({ lat: r.lat, lng: r.lng, status: r.status, acc: r.accuracy_m }))
+    : [];
+  const strip = ({ lat, lng, ...r }) => r;
   return json({
+    room: located ? { lat: rc.lat, lng: rc.lng, radius: rc.radius_m, view: near } : null,
+    points,
+    outside: located ? withPos.length - points.length : 0,
+    testPoint: located && rc.test_lat !== null && distanceM(rc.test_lat, rc.test_lng, rc.lat, rc.lng) <= near ? { lat: rc.test_lat, lng: rc.test_lng } : null,
+    roster: results.map(({ sid, name, status, reason, distance_m }) => ({ sid, name, status, reason, distance_m })),
     rollCall: {
       id: rc.id, course: rc.course, courseName: rc.course_name, room: rc.room, roomName: rc.room_name,
       roomLocated: rc.lat !== null, openedAt: rc.opened_at, closesAt: rc.closes_at, open: isOpen(rc, now),
@@ -109,8 +135,8 @@ async function live(env, url) {
     codeEndsAt: (w + 1) * CODE_MS,
     total: results.length,
     present: by("present").length,
-    pending: by("pending"),
-    absent: by("absent"),
+    pending: by("pending").map(strip),
+    absent: by("absent").map(strip),
     missing: results.filter((r) => !r.status).map(({ sid, name }) => ({ sid, name })),
     spotted: results.filter((r) => r.spot).map(({ sid, name, spot }) => ({ sid, name, spot })),
   });
@@ -123,6 +149,7 @@ async function setClose(env, user, body, extend) {
   const minutes = Math.min(30, Math.max(1, num(body?.minutes) ?? 1));
   const closes = extend ? Math.max(now, rc.closes_at) + minutes * 60e3 : Math.min(now, rc.closes_at);
   await env.CLASS_DB.prepare("UPDATE roll_calls SET closes_at = ? WHERE id = ?").bind(closes, rc.id).run();
+  if (!extend) await clearPositions(env, now + 1);
   await log(env, user.email, extend ? "rollcall-extend" : "rollcall-close", { course: rc.course, detail: `#${rc.id}${extend ? ` +${minutes} 分鐘` : ""}` });
   return json({ ok: true, closesAt: closes });
 }
@@ -280,6 +307,9 @@ async function testCheckin(env, body) {
   const rc = await matchCode(calls, String(body?.code ?? "").replace(/\D/g, ""), now);
   if (!rc) return fail(400, "bad-code", "現場碼不對或已過期，請輸入螢幕上「目前」的 4 位數。");
   const j = judge(rc, body);
+  if (num(body?.lat) !== null && num(body?.lng) !== null) {
+    await env.CLASS_DB.prepare("UPDATE roll_calls SET test_lat = ?, test_lng = ? WHERE id = ?").bind(num(body.lat), num(body.lng), rc.id).run();
+  }
   const round = (v) => (v === null ? null : Math.round(v));
   return json({ test: true, status: j.status, reason: j.reason, course: rc.course_name, room: rc.room_name, distance: round(j.dist), accuracy: round(j.acc), radius: rc.radius_m });
 }
@@ -330,11 +360,12 @@ async function checkin(request, env, user, body) {
   const round = (v) => (v === null ? null : Math.round(v));
   try {
     await env.CLASS_DB.prepare(
-      `INSERT INTO attendance (roll_call, sid, status, method, distance_m, accuracy_m, reason, device_hash, at)
-       VALUES (?, ?, ?, 'gps', ?, ?, ?, ?, ?)
+      `INSERT INTO attendance (roll_call, sid, status, method, distance_m, accuracy_m, reason, device_hash, at, lat, lng)
+       VALUES (?, ?, ?, 'gps', ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (roll_call, sid) DO UPDATE SET status = excluded.status, distance_m = excluded.distance_m,
-         accuracy_m = excluded.accuracy_m, reason = excluded.reason, device_hash = excluded.device_hash, at = excluded.at`,
-    ).bind(rc.id, user.sid, status, round(dist), round(acc), reason, deviceHash, now).run();
+         accuracy_m = excluded.accuracy_m, reason = excluded.reason, device_hash = excluded.device_hash, at = excluded.at,
+         lat = excluded.lat, lng = excluded.lng`,
+    ).bind(rc.id, user.sid, status, round(dist), round(acc), reason, deviceHash, now, num(body?.lat), num(body?.lng)).run();
   } catch {
     // 唯一索引擋下：同一支手機剛好同時替兩人簽到
     return json({ error: "shared-device", message: "這支手機這堂課已經幫另一位同學簽到過了。" }, 409, headers);
