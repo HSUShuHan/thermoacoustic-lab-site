@@ -141,12 +141,31 @@ async function load() {
     return toast(e.message, true);
   }
   if (state.role === "teacher") { location.href = "/class/admin.html"; return; }
+  if (state.role === "classroom") { location.href = "/class/live.html"; return; }
   $("#guest").classList.add("hidden");
   $("#who").innerHTML = `${esc(state.name)} ${esc(state.sid)}<button class="btn sm" id="logout">登出</button>`;
   $("#logout").onclick = async () => { await api("/auth/logout", {}); location.href = "/class/"; };
   const app = $("#app");
   app.classList.remove("hidden");
-  app.innerHTML = `<h1>實驗作業選題</h1><p class="sub">${esc(state.name)}，你好。</p>` + state.courses.map(renderCourse).join("");
+  app.innerHTML = `<div id="rollcall"></div><h1>實驗作業選題</h1><p class="sub">${esc(state.name)}，你好。</p>` + state.courses.map(renderCourse).join("");
+  loadRollCall();
+}
+
+// 正在點名時在最上方顯示簽到入口
+async function loadRollCall() {
+  let s;
+  try { s = await api("/attend/status"); } catch { return; }
+  const box = $("#rollcall");
+  if (!box) return;
+  const open = s.open.map((r) => r.status === "present"
+    ? `<div class="note ok">${esc(r.course_name)}：這堂課你已簽到。</div>`
+    : `<div class="card mine"><h3 style="margin:0 0 8px">${esc(r.course_name)} 正在點名</h3>
+        <a class="btn lg" style="display:block;text-align:center;text-decoration:none" href="/class/checkin">${r.status === "pending" ? "待老師確認，再簽一次" : "簽到"}</a></div>`).join("");
+  const totals = s.totals.filter((t) => t.calls).map((t) => {
+    const c = state.courses.find((x) => x.slug === t.course);
+    return `${esc(c?.name ?? t.course)} 出席 ${t.present ?? 0}／${t.calls} 次${t.pending ? `（待確認 ${t.pending}）` : ""}`;
+  }).join("；");
+  box.innerHTML = open + (totals ? `<p class="muted small">點名紀錄：${totals}</p>` : "");
 }
 
 function showGuest() {

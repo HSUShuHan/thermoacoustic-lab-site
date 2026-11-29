@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>允許教室電腦登入｜熱聲實驗室課堂系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="/class/class.css">
+<style>
+.match { font-family: var(--font-mono); font-size: 72px; font-weight: 600; color: var(--accent-600); line-height: 1; text-align: center; margin: 8px 0 16px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="mark" href="/class/admin.html">熱聲實驗室 · 課堂系統</a>
+  <div class="who" id="who"></div>
+</div></header>
+
+<main class="wrap">
+  <h1>允許教室電腦登入</h1>
+  <div id="view"><p class="muted">讀取中…</p></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const id = new URLSearchParams(location.search).get("id") || "";
+
+async function api(path, body) {
+  const res = await fetch("/api/class" + path, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤"), { status: res.status });
+  return data;
+}
+
+const device = (ua) => {
+  const os = /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "未知系統";
+  const br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "瀏覽器";
+  return `${os} · ${br}`;
+};
+
+(async () => {
+  const view = $("#view");
+  let me;
+  try { me = await api("/me"); } catch { me = null; }
+  if (!me || me.role !== "teacher") {
+    view.innerHTML = `<p>請先用教師帳號登入，登入後會回到這一頁。</p>
+      <p><a class="btn lg" style="display:block;text-align:center;text-decoration:none" href="/api/class/auth/login?next=${encodeURIComponent(`/class/approve.html?id=${id}`)}">用 Google 帳號登入</a></p>`;
+    return;
+  }
+  $("#who").textContent = me.email;
+  let p;
+  try { p = await api(`/pair/info?id=${encodeURIComponent(id)}`); } catch (e) {
+    view.innerHTML = `<div class="note warn">${esc(e.message)}</div>`;
+    return;
+  }
+  if (p.approved) { view.innerHTML = `<div class="note ok">已允許。</div>`; return; }
+  view.innerHTML = `
+    <p>請確認教室電腦螢幕上的比對碼是：</p>
+    <div class="match">${esc(p.match)}</div>
+    <p class="muted small">要求來自：${esc(device(p.userAgent || ""))}</p>
+    <p><button class="btn lg" id="ok">允許，以課堂模式登入</button></p>
+    <p class="muted small">課堂模式只能操作點名，看不到成績與匯出；關閉瀏覽器即登出，最長 3 小時。可以在教師後台遠端登出。</p>
+    <p class="muted small">數字不同、或不是你剛剛產生的 QR，請不要按允許。</p>`;
+  $("#ok").onclick = async () => {
+    $("#ok").disabled = true;
+    try {
+      await api("/pair/approve", { id });
+      view.innerHTML = `<div class="note ok">已允許，教室電腦幾秒內會自動登入。</div><p class="small"><a href="/class/admin.html#attend">前往教師後台（點名）</a></p>`;
+    } catch (e) {
+      view.innerHTML = `<div class="note warn">${esc(e.message)}</div>`;
+    }
+  };
+})();
+</script>
+</body>
+</html>

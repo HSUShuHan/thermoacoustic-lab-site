@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>課堂點名｜熱聲實驗室課堂系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="/class/class.css">
+<script src="/class/vendor/qrcode-generator-1.4.4.js"></script>
+<style>
+/* 投影用：字級跟著視窗放大，教室後排也看得到 */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2vh; max-width: none; width: 100%; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.bar .grow { flex: 1; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font: inherit; font-size: 16px; border: 1px solid var(--gray-300); background: #fff; color: var(--brand-800); padding: 8px 16px; border-radius: 2px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--brand-800); background: var(--brand-800); color: #fff; }
+.chip small { display: block; font-size: 12px; opacity: .75; }
+.bar label { font-size: 14px; color: var(--gray-500); }
+.bar select { font-size: 16px; padding: 7px 8px; }
+.live { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 3vw; align-items: center; margin-top: 2vh; }
+.qr { background: #fff; border: 1px solid var(--gray-200); border-radius: 4px; padding: 1.5vh; justify-self: center; width: min(62vh, 100%); }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr .u { text-align: center; font-family: var(--font-mono); font-size: clamp(14px, 1.8vh, 22px); color: var(--brand-800); margin-top: .6vh; }
+.code-label { font-size: clamp(16px, 2.6vh, 30px); color: var(--gray-500); }
+.code { font-family: var(--font-mono); font-weight: 600; color: var(--brand-800); font-size: clamp(80px, 20vh, 240px); line-height: 1; letter-spacing: .08em; }
+.tick { height: 8px; background: var(--gray-100); border-radius: 2px; overflow: hidden; margin: 1.5vh 0 3vh; max-width: 36vw; }
+.tick i { display: block; height: 100%; background: var(--accent-600); width: 100%; transition: width .25s linear; }
+.counts { display: flex; gap: 3vw; flex-wrap: wrap; }
+.counts div { font-size: clamp(14px, 2.2vh, 26px); color: var(--gray-500); }
+.counts b { display: block; font-family: var(--font-serif); font-weight: 600; color: var(--brand-800); font-size: clamp(36px, 8vh, 96px); line-height: 1.05; }
+.counts b small { font-size: .45em; color: var(--gray-500); }
+.counts .warn b { color: var(--accent-700); }
+.howto { font-size: clamp(15px, 2.2vh, 26px); color: var(--gray-700); margin-top: 3vh; line-height: 1.5; }
+.howto b { color: var(--brand-800); }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 2vh; }
+.controls .btn { font-size: 16px; padding: 10px 18px; }
+.closed { color: var(--accent-700); font-weight: 600; font-size: clamp(22px, 4vh, 44px); }
+/* 補簽抽屜 */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); background: #fff; border-left: 1px solid var(--gray-200); padding: 20px; overflow-y: auto; z-index: 5; }
+.drawer h3 { margin-top: 18px; }
+.who-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--gray-200); font-size: 15px; }
+.who-row .r { font-size: 12px; color: var(--gray-500); }
+.who-row .b { display: flex; gap: 6px; flex-shrink: 0; }
+.names { display: flex; flex-wrap: wrap; gap: 6px; }
+.names button { font: inherit; font-size: 14px; border: 1px solid var(--gray-300); background: #fff; border-radius: 2px; padding: 5px 10px; cursor: pointer; color: var(--gray-700); }
+.names button:hover { border-color: var(--brand-800); color: var(--brand-800); }
+/* 抽點 */
+.overlay { position: fixed; inset: 0; background: rgba(23, 43, 71, .96); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 8; text-align: center; padding: 24px; }
+.overlay .k { font-size: clamp(18px, 3vh, 34px); color: var(--brand-100); letter-spacing: .1em; }
+.overlay .n { font-family: var(--font-serif); font-size: clamp(64px, 18vh, 220px); font-weight: 600; line-height: 1.15; margin: 2vh 0 1vh; }
+.overlay .s { font-family: var(--font-mono); font-size: clamp(20px, 4vh, 48px); color: var(--brand-100); }
+.overlay .row { display: flex; gap: 12px; margin-top: 5vh; flex-wrap: wrap; justify-content: center; }
+.overlay .btn { font-size: 18px; padding: 12px 26px; border-color: rgba(255,255,255,.5); background: transparent; color: #fff; }
+.overlay .btn.yes { background: #fff; color: var(--brand-800); border-color: #fff; }
+.overlay .btn.no { border-color: #fca5a5; color: #fecaca; }
+/* 配對登入 */
+.pair { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4vw; align-items: center; justify-content: center; max-width: 1100px; margin: 0 auto; }
+.pair .qr { width: min(56vh, 420px); }
+.match { font-family: var(--font-mono); font-size: clamp(48px, 10vh, 120px); font-weight: 600; color: var(--accent-600); line-height: 1; }
+@media (max-width: 760px) {
+  .live, .pair { grid-template-columns: 1fr; }
+  .tick { max-width: none; }
+}
+</style>
+</head>
+<body class="wide">
+<header class="top"><div class="wrap" style="max-width:none;padding-left:3vw;padding-right:3vw">
+  <a class="mark" href="/class/live.html">熱聲實驗室 · 課堂點名</a>
+  <div class="who" id="who"></div>
+</div></header>
+
+<main class="stage">
+  <!-- 尚未登入：手機掃碼核准 -->
+  <section id="pair" class="pair hidden">
+    <div class="qr"><div id="pair-qr"></div></div>
+    <div>
+      <h1 style="font-size:clamp(26px,4.5vh,48px)">教室電腦登入</h1>
+      <p class="howto">用<b>已登入教師帳號的手機</b>掃描左邊的 QR，<br>確認手機上顯示的比對碼與這裡相同後按「允許」。</p>
+      <div class="code-label" style="margin-top:3vh">比對碼</div>
+      <div class="match" id="pair-match">··</div>
+      <p class="muted" id="pair-left" style="margin-top:2vh"></p>
+      <p class="small" style="margin-top:3vh"><a href="/api/class/auth/login?as=classroom&next=/class/live.html">改用 Google 帳號登入（手機不在身邊時）</a></p>
+      <p class="muted small">課堂模式只能操作點名，看不到成績；關閉瀏覽器即登出，最長 3 小時。</p>
+    </div>
+  </section>
+
+  <!-- 已登入 -->
+  <section id="app" class="hidden" style="display:flex;flex-direction:column;flex:1">
+    <div class="bar" id="setup">
+      <div class="chips" id="courses"></div>
+      <label>教室 <select id="room"></select></label>
+      <label>簽到時間 <select id="minutes">
+        <option value="2">2 分鐘</option><option value="3" selected>3 分鐘</option><option value="5">5 分鐘</option><option value="10">10 分鐘</option>
+      </select></label>
+      <button class="btn" id="start">開始點名</button>
+      <span class="grow"></span>
+    </div>
+    <div id="room-warn" class="note warn hidden" style="margin-top:12px"></div>
+
+    <div id="idle" class="howto" style="margin-top:6vh">
+      選好課程與教室後按「開始點名」。學生用手機相機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 輸入 4 位數現場碼。
+    </div>
+
+    <div id="live" class="live hidden">
+      <div class="qr"><div id="qr"></div><div class="u">thermoacoustictw.org/class</div></div>
+      <div>
+        <div id="state-line" class="code-label"></div>
+        <div class="code" id="code">----</div>
+        <div class="tick"><i id="tick"></i></div>
+        <div class="counts">
+          <div>已簽到<b id="n-present">0<small> / 0</small></b></div>
+          <div id="c-pending">待確認<b id="n-pending">0</b></div>
+          <div>剩餘時間<b id="n-left">0:00</b></div>
+        </div>
+        <div class="controls">
+          <button class="btn outline" id="extend">延長 1 分鐘</button>
+          <button class="btn outline" id="close">結束點名</button>
+          <button class="btn" id="spot">抽點</button>
+          <button class="btn outline" id="manual">補簽／確認</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<aside id="drawer" class="drawer hidden" aria-label="補簽與確認">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <h2 style="margin:0">補簽／確認</h2>
+    <button class="btn sm outline" id="drawer-close">關閉</button>
+  </div>
+  <h3>待確認（定位失敗或距離太遠）</h3>
+  <div id="d-pending"></div>
+  <h3>未簽到（點名字＝補簽出席）</h3>
+  <div id="d-missing" class="names"></div>
+  <h3>缺席（抽點不在或老師標記）</h3>
+  <div id="d-absent"></div>
+</aside>
+
+<div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+  <div class="k">抽點</div>
+  <div class="n" id="o-name"></div>
+  <div class="s" id="o-sid"></div>
+  <div class="row">
+    <button class="btn yes" data-spot="here">在</button>
+    <button class="btn no" data-spot="gone">不在（改缺席）</button>
+    <button class="btn" id="o-close">關閉</button>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const REASON = { far: "距離太遠", "room-unset": "教室未設定座標" };
+const reasonText = (r) => (r?.reason?.startsWith("nofix") ? "定位失敗" : REASON[r?.reason] ?? "") + (r?.distance_m != null ? `（${r.distance_m} m，精度 ±${r.accuracy_m ?? "?"} m）` : "");
+
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.add("hidden"), 3500);
+}
+
+async function api(path, body) {
+  const res = await fetch("/api/class" + path, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤"), { status: res.status });
+  return data;
+}
+
+function qrSvg(text) {
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+}
+
+// ---------- 配對登入 ----------
+let pairTimer = null;
+async function startPair() {
+  $("#pair").classList.remove("hidden");
+  $("#app").classList.add("hidden");
+  clearInterval(pairTimer);
+  let p;
+  try { p = await api("/pair/start", {}); } catch (e) { return toast(e.message, true); }
+  $("#pair-qr").innerHTML = qrSvg(`${location.origin}/class/approve.html?id=${p.id}`);
+  $("#pair-match").textContent = p.match;
+  const local = Date.now();
+  let busy = false;
+  pairTimer = setInterval(async () => {
+    const left = p.expiresAt - Date.now();
+    $("#pair-left").textContent = `這組 QR 還有 ${mmss(left)} 有效`;
+    if (left <= 0) return startPair();
+    if (busy || Date.now() - local < 1500) return;
+    busy = true;
+    try {
+      const r = await api("/pair/poll", {});
+      if (r.status === "ok") { clearInterval(pairTimer); return boot(); }
+      if (r.status === "expired") return startPair();
+    } catch {}
+    busy = false;
+  }, 2000);
+}
+
+// ---------- 點名 ----------
+let me = null, info = null, course = null, current = null, poll = null, offset = 0, spotting = null;
+
+function pickDefaultCourse() {
+  const saved = sessionStorage.getItem("live-course");
+  if (saved && info.courses.some((c) => c.slug === saved)) return saved;
+  const open = info.courses.find((c) => c.open_id);
+  if (open) return open.slug;
+  // 依台灣時間判斷：週一 15:00 前動力學、之後熱力學；其餘看當天有沒有課
+  const t = new Date(Date.now() + 8 * 3600e3);
+  const today = info.courses.filter((c) => c.today);
+  if (today.length > 1) return t.getUTCHours() < 15 ? "dynamics" : "thermodynamics";
+  return (today[0] ?? info.courses[0]).slug;
+}
+
+function renderSetup() {
+  $("#courses").innerHTML = info.courses.map((c) => `<button class="chip" data-course="${c.slug}" aria-pressed="${c.slug === course}">
+    ${esc(c.name)}<small>${esc(c.klass)} · ${c.active} 人${c.open_id ? " · 點名中" : ""}</small></button>`).join("");
+  const c = info.courses.find((x) => x.slug === course);
+  const savedRoom = sessionStorage.getItem(`live-room-${course}`);
+  const room = savedRoom ?? c.defaultRoom ?? "";
+  $("#room").innerHTML = `<option value="">（不指定，不檢查 GPS）</option>` +
+    info.rooms.map((r) => `<option value="${r.id}"${r.id === room ? " selected" : ""}>${esc(r.name)}${r.located ? "" : "（未設座標）"}</option>`).join("");
+  roomWarn();
+}
+
+function roomWarn() {
+  const r = info.rooms.find((x) => x.id === $("#room").value);
+  const w = $("#room-warn");
+  if (r && !r.located) {
+    w.innerHTML = `${esc(r.name)} 還沒有座標，這次只檢查現場碼。請用手機開教師後台，在教室裡按「以目前位置設為這間教室」，之後就會檢查距離。`;
+    w.classList.remove("hidden");
+  } else w.classList.add("hidden");
+}
+
+async function loadCourses() {
+  info = await api("/attend/courses");
+  course = course ?? pickDefaultCourse();
+  renderSetup();
+}
+
+async function refresh() {
+  let d;
+  try {
+    d = current ? await api(`/attend/live?id=${current}`) : await api(`/attend/live?course=${course}`);
+  } catch (e) {
+    if (e.status === 401) return boot();
+    return;
+  }
+  if (!d.rollCall) { showIdle(); return; }
+  current = d.rollCall.id;
+  offset = d.now - Date.now();
+  window.__live = d;
+  renderLive(d);
+}
+
+function showIdle() {
+  current = null;
+  $("#live").classList.add("hidden");
+  $("#idle").classList.remove("hidden");
+}
+
+function renderLive(d) {
+  $("#idle").classList.add("hidden");
+  $("#live").classList.remove("hidden");
+  const rc = d.rollCall;
+  const open = rc.open;
+  if (open && rc.room && $("#room").value !== rc.room) $("#room").value = rc.room;
+  const now = Date.now() + offset;
+  $("#state-line").textContent = open
+    ? `${rc.courseName}${rc.roomName ? ` · ${rc.roomName}` : ""} · 現場碼`
+    : `${rc.courseName} 點名已結束`;
+  $("#code").textContent = open ? d.code : "—";
+  $("#code").style.color = open ? "" : "var(--gray-300)";
+  const qrText = open ? `${location.origin}/class/checkin?code=${d.code}` : null;
+  if (qrText !== renderLive.lastQr) {
+    $("#qr").innerHTML = qrText ? qrSvg(qrText) : `<div style="aspect-ratio:1;display:flex;align-items:center;justify-content:center" class="closed">點名已結束</div>`;
+    renderLive.lastQr = qrText;
+  }
+  renderLive.codeEndsAt = d.codeEndsAt;
+  $("#n-present").innerHTML = `${d.present}<small> / ${d.total}</small>`;
+  $("#n-pending").textContent = d.pending.length;
+  $("#c-pending").classList.toggle("warn", d.pending.length > 0);
+  renderLive.closesAt = rc.closesAt;
+  $("#extend").textContent = open ? "延長 1 分鐘" : "重新開放 1 分鐘";
+  $("#close").classList.toggle("hidden", !open);
+  tick();
+  renderDrawer(d);
+}
+
+function tick() {
+  const now = Date.now() + offset;
+  if (renderLive.closesAt) $("#n-left").textContent = mmss(renderLive.closesAt - now);
+  if (renderLive.codeEndsAt) {
+    const left = renderLive.codeEndsAt - now;
+    $("#tick").style.width = `${Math.max(0, Math.min(1, left / 15000)) * 100}%`;
+    if (left < -300 && current) { renderLive.codeEndsAt = null; refresh(); }
+  }
+}
+
+function renderDrawer(d) {
+  $("#d-pending").innerHTML = d.pending.map((r) => `<div class="who-row">
+      <div>${esc(r.name)} <span class="r">${r.sid.slice(-3)} · ${esc(reasonText(r))}</span></div>
+      <div class="b"><button class="btn sm" data-mark="present" data-sid="${r.sid}">出席</button><button class="btn sm danger" data-mark="absent" data-sid="${r.sid}">缺席</button></div>
+    </div>`).join("") || '<p class="muted small">沒有。</p>';
+  $("#d-missing").innerHTML = d.missing.map((r) => `<button data-mark="present" data-sid="${r.sid}" title="${r.sid}">${esc(r.name)}</button>`).join("") || '<p class="muted small">全部都簽到了。</p>';
+  $("#d-absent").innerHTML = d.absent.map((r) => `<div class="who-row">
+      <div>${esc(r.name)} <span class="r">${r.sid.slice(-3)}${r.spot === "gone" ? " · 抽點不在" : ""}</span></div>
+      <div class="b"><button class="btn sm outline" data-mark="present" data-sid="${r.sid}">改為出席</button></div>
+    </div>`).join("") || '<p class="muted small">沒有。</p>';
+}
+
+async function spotNext() {
+  try {
+    spotting = await api("/attend/spot", { id: current });
+    $("#o-name").textContent = spotting.name;
+    $("#o-sid").textContent = `學號末三碼 ${spotting.sid.slice(-3)}`;
+    $("#overlay").classList.remove("hidden");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function boot() {
+  try { me = await api("/me"); } catch (e) { me = null; }
+  if (!me || me.role === "student") return startPair();
+  clearInterval(pairTimer);
+  $("#pair").classList.add("hidden");
+  $("#app").classList.remove("hidden");
+  $("#who").innerHTML = `${esc(me.email)}${me.role === "classroom" ? " · 課堂模式" : ""}<button class="btn sm" id="logout">登出</button>`;
+  $("#logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
+  await loadCourses();
+  await refresh();
+  clearInterval(poll);
+  poll = setInterval(refresh, 2500);
+  setInterval(tick, 250);
+}
+
+// ---------- 事件 ----------
+document.addEventListener("click", async (ev) => {
+  const chip = ev.target.closest("[data-course]");
+  if (chip) {
+    course = chip.dataset.course;
+    sessionStorage.setItem("live-course", course);
+    current = null;
+    renderLive.lastQr = undefined;
+    renderSetup();
+    refresh();
+    return;
+  }
+  const m = ev.target.closest("[data-mark]");
+  if (m) {
+    m.disabled = true;
+    try { await api("/attend/mark", { id: current, sid: m.dataset.sid, status: m.dataset.mark }); } catch (e) { toast(e.message, true); }
+    refresh();
+    return;
+  }
+  const s = ev.target.closest("[data-spot]");
+  if (s && spotting) {
+    try {
+      await api("/attend/spot-result", { id: current, sid: spotting.sid, result: s.dataset.spot });
+      toast(s.dataset.spot === "here" ? `${spotting.name}：在場` : `${spotting.name}：改為缺席`);
+    } catch (e) { toast(e.message, true); }
+    $("#overlay").classList.add("hidden");
+    spotting = null;
+    refresh();
+  }
+});
+
+$("#room").onchange = () => { sessionStorage.setItem(`live-room-${course}`, $("#room").value); roomWarn(); };
+$("#start").onclick = async () => {
+  const c = info.courses.find((x) => x.slug === course);
+  if (current && window.__live?.rollCall?.open && !confirm(`${c.name} 正在點名，要結束這次並重新開始嗎？`)) return;
+  try {
+    const r = await api("/attend/open", { course, room: $("#room").value || null, minutes: Number($("#minutes").value) });
+    current = r.id;
+    renderLive.lastQr = undefined;
+    await loadCourses();
+    refresh();
+  } catch (e) { toast(e.message, true); }
+};
+$("#extend").onclick = async () => { try { await api("/attend/extend", { id: current, minutes: 1 }); refresh(); } catch (e) { toast(e.message, true); } };
+$("#close").onclick = async () => {
+  if (!confirm("結束點名？之後學生就不能自己簽到，只能由你補簽。")) return;
+  try { await api("/attend/close", { id: current }); await loadCourses(); refresh(); } catch (e) { toast(e.message, true); }
+};
+$("#spot").onclick = spotNext;
+$("#o-close").onclick = () => { $("#overlay").classList.add("hidden"); spotting = null; };
+$("#manual").onclick = () => $("#drawer").classList.remove("hidden");
+$("#drawer-close").onclick = () => $("#drawer").classList.add("hidden");
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { $("#drawer").classList.add("hidden"); $("#overlay").classList.add("hidden"); spotting = null; }
+});
+
+boot();
+</script>
+</body>
+</html>

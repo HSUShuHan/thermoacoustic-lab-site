@@ -23,8 +23,11 @@
   </section>
 
   <section id="app" class="hidden">
-    <h1>實驗作業</h1>
-    <div class="tabs" role="tablist">
+    <div class="tabs" role="tablist" id="modes" style="border-bottom:0;margin:0">
+      <button role="tab" data-mode="lab" style="font-size:20px;font-family:var(--font-serif)">實驗作業</button>
+      <button role="tab" data-mode="attend" style="font-size:20px;font-family:var(--font-serif)">點名</button>
+    </div>
+    <div class="tabs" role="tablist" id="course-tabs">
       <button role="tab" data-course="dynamics">動力學</button>
       <button role="tab" data-course="thermodynamics">熱力學</button>
     </div>
@@ -42,7 +45,9 @@ const toLocal = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(0, 16) : "")
 const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
 const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者優先）", phase2: "第二階段（全班）", closed: "選題已截止" };
-const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程" };
+const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程",
+  "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次" };
+const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
 function toast(msg, err = false) {
   const t = $("#toast");
@@ -62,6 +67,7 @@ async function api(path, body) {
 }
 
 let course = localStorage.getItem("cls-course") || "dynamics";
+let mode = location.hash === "#attend" ? "attend" : localStorage.getItem("cls-mode") || "lab";
 let data = null;
 
 function render() {
@@ -137,7 +143,9 @@ function render() {
 }
 
 async function load() {
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.course === course));
+  document.querySelectorAll("#course-tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.course === course));
+  document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === mode));
+  if (mode === "attend") return loadAttend();
   try {
     data = await api(`/admin/overview?course=${course}`);
   } catch (e) {
@@ -152,10 +160,133 @@ async function load() {
   render();
 }
 
-document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+document.querySelectorAll("#course-tabs button").forEach((b) => b.onclick = () => {
   course = b.dataset.course;
   localStorage.setItem("cls-course", course);
   load();
+});
+document.querySelectorAll("#modes button").forEach((b) => b.onclick = () => {
+  mode = b.dataset.mode;
+  localStorage.setItem("cls-mode", mode);
+  load();
+});
+
+// ---------- 點名 ----------
+let att = null;
+
+async function loadAttend() {
+  try {
+    const [h, c, k] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms")]);
+    att = { ...h, rooms: c.rooms, classrooms: k.sessions };
+  } catch (e) {
+    if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
+    return toast(e.message, true);
+  }
+  $("#app").classList.remove("hidden");
+  renderAttend();
+}
+
+function renderAttend() {
+  const d = att;
+  const rec = new Map(d.records.map((r) => [`${r.roll_call}|${r.sid}`, r]));
+  const active = d.roster.filter((r) => r.status === "active");
+  const presentOf = (sid) => d.calls.filter((c) => rec.get(`${c.id}|${sid}`)?.status === "present").length;
+  const callPresent = (c) => active.filter((s) => rec.get(`${c.id}|${s.sid}`)?.status === "present").length;
+  const rate = d.calls.length && active.length ? Math.round((d.calls.reduce((a, c) => a + callPresent(c), 0) / (d.calls.length * active.length)) * 100) : null;
+  const pendingAll = d.records.filter((r) => r.status === "pending").length;
+  const cellTitle = (r) => !r ? "" : [ST[r.status], r.method === "manual" ? "老師補簽" : "",
+    r.distance_m != null ? `${r.distance_m} m ±${r.accuracy_m ?? "?"} m` : "", r.reason ?? "", r.spot === "here" ? "抽點在場" : r.spot === "gone" ? "抽點不在" : ""].filter(Boolean).join(" · ");
+  const cell = (c, s) => {
+    const r = rec.get(`${c.id}|${s.sid}`);
+    const v = r?.status ?? "";
+    return `<td><select data-att="${c.id}" data-sid="${s.sid}" title="${esc(cellTitle(r))}" style="padding:2px 4px;font-size:13px${v === "pending" ? ";border-color:var(--accent-600);color:var(--accent-700)" : v === "absent" ? ";color:var(--accent-700)" : ""}">
+      <option value=""${v ? "" : " selected"}>—</option><option value="present"${v === "present" ? " selected" : ""}>出席</option>
+      ${v === "pending" ? '<option value="pending" selected>待確認</option>' : ""}<option value="absent"${v === "absent" ? " selected" : ""}>缺席</option></select></td>`;
+  };
+  const md = (ms) => new Date(ms + TZ).toISOString().slice(5, 10).replace("-", "/");
+  const hm = (ms) => new Date(ms + TZ).toISOString().slice(11, 16);
+
+  $("#view").innerHTML = `
+    <p><a class="btn" href="/class/live.html" style="text-decoration:none">開啟投影點名頁</a>
+      <span class="muted small">在教室電腦上用 USB 的「課堂互動」捷徑開這一頁，再用手機掃 QR 登入。</span></p>
+    <div class="stats">
+      <div class="stat"><b>${d.calls.length}</b><span>點名次數</span></div>
+      <div class="stat"><b>${rate === null ? "—" : rate + "%"}</b><span>平均出席率（在學 ${active.length} 人）</span></div>
+      <div class="stat"><b${pendingAll ? ' style="color:var(--accent-700)"' : ""}>${pendingAll}</b><span>待確認</span></div>
+    </div>
+
+    <h2>出席紀錄</h2>
+    <p class="muted small">直接改下拉選單就會儲存。「待確認」是定位失敗或距離太遠但現場碼正確的同學。滑鼠停在格子上可看距離與精度。點名加分規則未定，這裡只記錄出席。
+      <a href="/api/class/attend/export.csv?course=${course}">下載 CSV</a></p>
+    ${d.calls.length ? `<div class="scroll"><table>
+      <thead><tr><th>學號</th><th>姓名</th>${d.calls.map((c) => `<th title="${esc(c.room_name ?? "未指定教室")} · ${esc(c.opened_by)}">${md(c.opened_at)}<br><span class="muted">${hm(c.opened_at)} · ${callPresent(c)} 人</span></th>`).join("")}<th>出席</th></tr></thead>
+      <tbody>${d.roster.map((s) => `<tr class="${s.status === "active" ? "" : "withdrawn"}">
+        <td class="num">${s.sid}</td><td style="white-space:nowrap">${esc(s.name)}</td>
+        ${s.status === "active" ? d.calls.map((c) => cell(c, s)).join("") : d.calls.map(() => "<td></td>").join("")}
+        <td class="num">${presentOf(s.sid)}/${d.calls.length}</td></tr>`).join("")}</tbody>
+    </table></div>` : '<p class="muted">還沒有點名紀錄。</p>'}
+
+    ${d.flags.length ? `<h3>可疑紀錄</h3><div class="scroll"><table><thead><tr><th>時間</th><th>學號</th><th>事件</th><th>內容</th></tr></thead><tbody>
+      ${d.flags.map((e) => `<tr><td class="num small">${fmt(e.at)}</td><td class="num small">${e.sid ?? ""}</td><td>${esc(ACTION[e.action] ?? e.action)}</td><td class="small">${esc(e.detail ?? "")}</td></tr>`).join("")}
+    </tbody></table></div>` : ""}
+
+    <h2>教室座標</h2>
+    <p class="muted small">用手機在教室裡（最好站在教室中央）按「以目前位置設為這間教室」，每間教室設一次即可。學生距離在「半徑＋定位精度（最多 100 m）」內算出席，超出則列為待確認。系統不儲存學生座標。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>教室</th><th>座標</th><th>半徑（m）</th><th></th></tr></thead>
+      <tbody>${d.rooms.map((r) => `<tr>
+        <td>${esc(r.name)}</td>
+        <td class="small">${r.located ? `已設定 <span class="muted">${fmt(r.updated_at)}</span>` : '<span style="color:var(--accent-700)">未設定</span>'}</td>
+        <td><input type="number" min="20" max="1000" step="10" value="${r.radius_m}" data-radius="${r.id}" style="width:90px"></td>
+        <td><button class="btn sm" data-here="${r.id}">以目前位置設為這間教室</button></td>
+      </tr>`).join("")}</tbody>
+    </table></div>
+
+    <h2>教室電腦登入</h2>
+    ${d.classrooms.length ? `<div class="scroll"><table><thead><tr><th>登入時間</th><th>到期</th><th>帳號</th><th>裝置</th><th></th></tr></thead><tbody>
+      ${d.classrooms.map((k) => `<tr><td class="num small">${fmt(k.created_at)}</td><td class="num small">${fmt(k.expires_at)}</td><td class="small">${esc(k.email)}</td>
+        <td class="small">${esc((k.user_agent ?? "").slice(0, 60))}</td><td><button class="btn sm danger" data-kick="${k.id}">登出</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <p><button class="btn sm danger" data-kick="">全部登出</button></p>` : '<p class="muted small">目前沒有教室電腦處於登入狀態。</p>'}`;
+}
+
+document.addEventListener("change", async (ev) => {
+  const sel = ev.target.closest("[data-att]");
+  if (sel) {
+    try {
+      await api("/attend/mark", { id: Number(sel.dataset.att), sid: sel.dataset.sid, status: sel.value || "clear" });
+      toast("已更新");
+    } catch (e) { toast(e.message, true); }
+    return loadAttend();
+  }
+  const rad = ev.target.closest("[data-radius]");
+  if (rad) {
+    try { await api("/rooms/set", { id: rad.dataset.radius, radius: Number(rad.value) }); toast("半徑已儲存"); } catch (e) { toast(e.message, true); }
+    loadAttend();
+  }
+});
+
+document.addEventListener("click", async (ev) => {
+  const here = ev.target.closest("[data-here]");
+  const kick = ev.target.closest("[data-kick]");
+  if (here) {
+    const room = att.rooms.find((r) => r.id === here.dataset.here);
+    if (!navigator.geolocation) return toast("這個瀏覽器不支援定位", true);
+    here.disabled = true;
+    here.textContent = "定位中…";
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const acc = Math.round(p.coords.accuracy);
+      if (confirm(`把目前位置設為 ${room.name}？\n定位精度 ±${acc} m${acc > 50 ? "（偏大，建議靠窗或稍等再試）" : ""}`)) {
+        try { await api("/rooms/set", { id: room.id, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: acc }); toast(`${room.name} 座標已設定`); }
+        catch (e) { toast(e.message, true); }
+      }
+      loadAttend();
+    }, (e) => { toast(`定位失敗：${e.message}`, true); loadAttend(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  } else if (kick) {
+    if (!confirm(kick.dataset.kick ? "登出這台教室電腦？" : "登出所有教室電腦？")) return;
+    try { const r = await api("/admin/classrooms/logout", { id: kick.dataset.kick || null }); toast(`已登出 ${r.count} 台`); } catch (e) { toast(e.message, true); }
+    loadAttend();
+  }
 });
 
 document.addEventListener("change", async (ev) => {
