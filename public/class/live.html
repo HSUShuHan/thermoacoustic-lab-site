@@ -399,7 +399,7 @@ function renderMap(d) {
   }
   note.textContent = d.rollCall.open
     ? `${d.rollCall.roomName} · 範圍 ${radius} m · 地圖上 ${d.points.length} 人${d.outside ? ` · 範圍外 ${d.outside} 人（不顯示）` : ""}`
-    : `${d.rollCall.roomName} · 點名已結束，位置已清除`;
+    : `${d.rollCall.roomName} · 點名已結束 · 地圖上 ${d.points.length} 人`;
   note.classList.remove("hidden");
 }
 

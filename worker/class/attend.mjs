@@ -1,8 +1,8 @@
 // 點名（/api/class/attend/*、/api/class/rooms/*）。
 // 流程：老師在投影頁開始點名 → 螢幕顯示每 15 秒輪換的 4 位數現場碼與 QR → 學生手機輸入或掃碼，
 // 連同 GPS 送出。伺服器比對現場碼，並計算與教室的距離：在範圍內＝出席；定位失敗或太遠＝待老師確認。
-// 學生經緯度只在點名進行中暫存（投影頁地圖用），點名結束即清除；長期只留距離與精度。
-// 地圖只送教室附近的點且不帶姓名，範圍外的人只給人數。同一次點名一支手機只能幫一位同學簽到（裝置 cookie）。
+// 學生經緯度保存兩年作為點名查證（點名影響期末總成績加分，PI 2026-11-29 決定），到期清除；
+// 投影頁地圖只送教室附近的點且不帶姓名，範圍外的人只給人數。同一次點名一支手機只能幫一位同學簽到（裝置 cookie）。
 // 簽到後老師可隨機抽點，不在場者改為缺席。
 import { cookies, fail, json, log, randomToken, setCookie, sha256 } from "./util.mjs";
 
@@ -15,6 +15,7 @@ const DEVICE_DAYS = 400;
 const LIVE_WINDOW = 6 * 3600e3; // 投影頁重新整理時，接回 6 小時內最近一次點名
 const MAP_FACTOR = 3; // 地圖只顯示距教室 3 倍半徑（至少 300 m）內的點
 const MAP_MIN_M = 300;
+const POSITION_KEEP_MS = 2 * 365 * 86400e3; // 學生座標保存兩年
 
 // 預設教室（台灣時間星期幾 → 教室），投影頁可改。
 const DEFAULT_ROOM = {
@@ -41,11 +42,11 @@ function distanceM(lat1, lng1, lat2, lng2) {
 
 const isOpen = (rc, now = Date.now()) => rc.opened_at <= now && now < rc.closes_at;
 
-// 已結束的點名，學生位置一律清除
-async function clearPositions(env, now = Date.now()) {
+// 學生座標超過保存期限即清除；老師試簽的位置只在點名進行中保留
+async function expirePositions(env, now = Date.now()) {
   await env.CLASS_DB.prepare(
-    "UPDATE attendance SET lat = NULL, lng = NULL WHERE lat IS NOT NULL AND roll_call IN (SELECT id FROM roll_calls WHERE closes_at <= ?)",
-  ).bind(now).run();
+    "UPDATE attendance SET lat = NULL, lng = NULL WHERE lat IS NOT NULL AND roll_call IN (SELECT id FROM roll_calls WHERE opened_at < ?)",
+  ).bind(now - POSITION_KEEP_MS).run();
   await env.CLASS_DB.prepare("UPDATE roll_calls SET test_lat = NULL, test_lng = NULL WHERE test_lat IS NOT NULL AND closes_at <= ?").bind(now).run();
 }
 const num = (v) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -83,7 +84,7 @@ async function open(env, user, body) {
   const now = Date.now();
   // 同一門課同時只會有一場點名
   await env.CLASS_DB.prepare("UPDATE roll_calls SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, course, now).run();
-  await clearPositions(env, now);
+  await expirePositions(env, now);
   const res = await env.CLASS_DB.prepare(
     "INSERT INTO roll_calls (course, room, secret, opened_at, closes_at, opened_by) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(course, room || null, randomToken(), now, now + minutes * 60e3, user.email).run();
@@ -105,7 +106,7 @@ async function live(env, url) {
   if (!rc) return fail(404, "no-rollcall", "沒有這次點名。");
   const now = Date.now();
   const w = Math.floor(now / CODE_MS);
-  if (!isOpen(rc, now)) await clearPositions(env, now);
+  if (!isOpen(rc, now)) await expirePositions(env, now);
   const { results } = await env.CLASS_DB.prepare(
     `SELECT r.sid, r.name, r.klass, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.lat, a.lng
        FROM roster r LEFT JOIN attendance a ON a.roll_call = ? AND a.sid = r.sid
@@ -149,7 +150,7 @@ async function setClose(env, user, body, extend) {
   const minutes = Math.min(30, Math.max(1, num(body?.minutes) ?? 1));
   const closes = extend ? Math.max(now, rc.closes_at) + minutes * 60e3 : Math.min(now, rc.closes_at);
   await env.CLASS_DB.prepare("UPDATE roll_calls SET closes_at = ? WHERE id = ?").bind(closes, rc.id).run();
-  if (!extend) await clearPositions(env, now + 1);
+  if (!extend) await expirePositions(env, now + 1);
   await log(env, user.email, extend ? "rollcall-extend" : "rollcall-close", { course: rc.course, detail: `#${rc.id}${extend ? ` +${minutes} 分鐘` : ""}` });
   return json({ ok: true, closesAt: closes });
 }
@@ -223,7 +224,7 @@ async function history(env, url) {
        LEFT JOIN rooms rm ON rm.id = rc.room WHERE rc.course = ? ORDER BY rc.opened_at`,
   ).bind(course).all();
   const { results: records } = await env.CLASS_DB.prepare(
-    `SELECT a.roll_call, a.sid, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.updated_by
+    `SELECT a.roll_call, a.sid, a.status, a.method, a.reason, a.distance_m, a.accuracy_m, a.spot, a.at, a.updated_by, a.lat, a.lng
        FROM attendance a JOIN roll_calls rc ON rc.id = a.roll_call WHERE rc.course = ?`,
   ).bind(course).all();
   const { results: roster } = await env.CLASS_DB.prepare("SELECT sid, name, klass, status FROM roster WHERE course = ? ORDER BY sid").bind(course).all();
@@ -250,6 +251,33 @@ async function exportCsv(env, url) {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="attendance-${course}.csv"`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
+// 查證用明細：每筆簽到一行，含座標
+async function recordsCsv(env, url) {
+  const course = url.searchParams.get("course");
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT rc.opened_at, rm.name AS room_name, a.sid, r.name, r.klass, a.status, a.method, a.distance_m, a.accuracy_m, a.reason,
+            a.lat, a.lng, a.spot, a.at, a.updated_by
+       FROM attendance a JOIN roll_calls rc ON rc.id = a.roll_call LEFT JOIN rooms rm ON rm.id = rc.room
+       LEFT JOIN roster r ON r.course = rc.course AND r.sid = a.sid
+      WHERE rc.course = ? ORDER BY rc.opened_at, a.sid`,
+  ).bind(course).all();
+  const fmt = (ms) => (ms ? new Date(ms + 8 * 3600e3).toISOString().slice(0, 19).replace("T", " ") : "");
+  const esc = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const SPOT = { here: "在場", gone: "不在" };
+  const lines = [["點名時間", "教室", "學號", "姓名", "班級", "狀態", "方式", "距離(m)", "精度(m)", "原因", "緯度", "經度", "抽點", "簽到時間", "老師修改"].join(",")];
+  for (const x of results) {
+    lines.push([fmt(x.opened_at), x.room_name, x.sid, x.name, x.klass, STATUS_TEXT[x.status] ?? x.status, x.method === "manual" ? "老師補簽" : "GPS",
+      x.distance_m, x.accuracy_m, x.reason, x.lat?.toFixed(6), x.lng?.toFixed(6), SPOT[x.spot], fmt(x.at), x.updated_by].map(esc).join(","));
+  }
+  return new Response("\ufeff" + lines.join("\r\n"), {
+    headers: {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="attendance-records-${course}.csv"`,
       "cache-control": "no-store",
     },
   });
@@ -401,6 +429,7 @@ export async function handleAttend(request, env, url, user, body, path) {
     if (path === "/rooms/set" && method === "POST") return setRoom(env, user, body);
     if (path === "/attend/history" && method === "GET") return history(env, url);
     if (path === "/attend/export.csv" && method === "GET") return exportCsv(env, url);
+    if (path === "/attend/records.csv" && method === "GET") return recordsCsv(env, url);
   }
   return null;
 }
