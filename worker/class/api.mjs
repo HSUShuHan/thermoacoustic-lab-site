@@ -1,5 +1,5 @@
 // 課堂互動系統 API（/api/class/*）。目前功能：學校 Google 登入、實驗作業選題、教師後台、點名（attend.mjs）。
-// 身分：學生以 學號@ntut.edu.tw 登入，學號比對 D1 名冊；教師 email 列在 TEACHER_EMAILS。
+// 身分：學生以學校 Google 帳號登入（格式見 studentId），學號比對 D1 名冊；教師 email 列在 TEACHER_EMAILS。
 // 教室電腦用「課堂模式」（role = classroom）：老師手機掃螢幕上的 QR 核准，或在電腦上用 Google 登入；
 // 只能操作點名，看不到成績與匯出，關閉瀏覽器即失效，最長 3 小時，可從後台遠端登出。
 // 另有「投影片封面點名連結」（/api/class/go/<token>）：只在該課上課時段有效，登入後只能操作那門課。
@@ -34,9 +34,10 @@ function decodeJwtPayload(jwt) {
 const teachers = (env) =>
   (env.TEACHER_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
-// 學校 Google 帳號可能是 學號@ntut.edu.tw 或 學號@mail.ntut.edu.tw，兩者都對應同一個學號。
+// 學校 Google 帳號可能是 學號@ntut.edu.tw、學號@mail.ntut.edu.tw，
+// 或計網中心手冊寫的 t學號@ntut.org.tw（舊 Google-Mail），都對應同一個學號。
 const studentId = (email) => {
-  const m = /^(\d{9})@(?:mail\.)?ntut\.edu\.tw$/.exec(email);
+  const m = /^t?(\d{9})@(?:(?:mail\.)?ntut\.edu\.tw|ntut\.org\.tw)$/.exec(email);
   return m ? m[1] : null;
 };
 
