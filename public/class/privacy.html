@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隱私權政策｜熱聲實驗室課堂系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="/class/class.css">
+<style>
+main h2 { font-size: 1.1rem; margin: 1.6rem 0 .4rem; }
+main li { margin: .25rem 0; }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="mark" href="/class/">熱聲實驗室 · 課堂系統</a>
+</div></header>
+
+<main class="wrap">
+  <h1>隱私權政策</h1>
+  <p class="sub">熱聲實驗室課堂系統（thermoacoustictw.org/class）</p>
+
+  <p>本系統由國立臺北科技大學機械工程系許書涵老師建置，僅供修課學生進行實驗作業選題、繳交與課堂點名。使用 Google 帳號登入只是為了確認你是修課學生，系統不會讀取你的 Gmail、雲端硬碟或其他 Google 資料。</p>
+
+  <h2>我們從 Google 取得的資料</h2>
+  <ul>
+    <li>你的學校信箱與姓名（OpenID Connect 的 <code>email</code>、<code>profile</code> 範圍）。</li>
+    <li>系統用信箱中的學號比對選課名單；不在名單上的帳號無法使用。</li>
+  </ul>
+
+  <h2>系統儲存的資料</h2>
+  <ul>
+    <li><b>選課名單</b>：學號、姓名、班級，以及決定選題順序所需的期中成績（由授課老師匯入）。</li>
+    <li><b>選題與志願</b>：你登記的題目、志願順序與時間。</li>
+    <li><b>點名紀錄</b>：簽到時間、方式與結果。用手機定位簽到時，會記錄當下的座標、與教室的距離和定位精度，座標保存兩年後自動清除。</li>
+    <li><b>登入狀態</b>：瀏覽器 cookie 只存一組隨機代碼，伺服器只存它的雜湊值、信箱、瀏覽器型號（User-Agent）與到期時間；學生約半年後到期，登出即刪除。</li>
+    <li><b>操作紀錄</b>：登入、選題、換題等動作的時間與帳號，供查證與處理爭議。</li>
+  </ul>
+
+  <h2>資料用途與分享</h2>
+  <ul>
+    <li>只用於本課程的教學與成績評定，只有授課老師能查看。</li>
+    <li>不出售、不提供給第三方，也不用於廣告。</li>
+    <li>資料存放於 Cloudflare 的雲端資料庫（D1），傳輸全程加密（HTTPS）。</li>
+  </ul>
+
+  <h2>查詢、更正與刪除</h2>
+  <p>如需查詢、更正或刪除你的資料，或對本政策有疑問，請寄信給許書涵老師：<a href="mailto:bookhsu@ntut.edu.tw">bookhsu@ntut.edu.tw</a>。</p>
+
+  <p class="muted small">最後更新：2026 年 11 月 30 日</p>
+</main>
+</body>
+</html>
