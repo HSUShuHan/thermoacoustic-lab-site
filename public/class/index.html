@@ -26,10 +26,10 @@
     <h1>實驗作業選題</h1>
     <p class="sub">115-1 動力學（機械二甲）、熱力學（機械二乙）</p>
     <div id="err" class="note warn hidden"></div>
-    <p>請用學校 Google 帳號（<b>學號@mail.ntut.edu.tw</b> 或學校 Gmail <b>t學號@ntut.org.tw</b>）登入。系統會用信箱裡的學號對應選課名單，不用另外填資料。</p>
+    <p>請用學校 Google 帳號 <b>t學號@ntut.org.tw</b> 登入（有 <b>學號@mail.ntut.edu.tw</b> 帳號的也可以用）。系統會用信箱裡的學號對應選課名單，不用另外填資料。</p>
     <p><button class="btn lg" id="login">使用學校 Google 帳號登入</button></p>
     <p class="small">第一次使用？先看<a href="/class/guide" target="_blank" rel="noopener">課堂系統使用說明</a>（登入、點名、選題規則）。</p>
-    <p class="muted small">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>學號@mail.ntut.edu.tw</b> 或 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
+    <p class="muted small">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
     <p class="muted">登入後這台裝置會記住你約半年。換手機或清除瀏覽器資料時，重新登入一次即可。系統只讀取你的姓名與學校信箱。</p>
   </section>
 
@@ -74,7 +74,7 @@ $("#copy").onclick = async () => {
 
 const ERR = {
   "not-enrolled": (e) => `${esc(e)} 不在 115-1 動力學或熱力學的選課名單中（撤選的同學無法登入）。如果你有修課，請聯絡老師。`,
-  "not-school": (e) => `${esc(e)} 不是學校帳號。請再按一次登入，在 Google 的「選擇帳戶」改選學校帳號（學號@mail.ntut.edu.tw 或 t學號@ntut.org.tw）；清單裡沒有學校帳號，先在 Chrome 點右上角的頭像 →「新增」，用學校帳號登入 Google 再回來。`,
+  "not-school": (e) => `${esc(e)} 不是學校帳號。請再按一次登入，在 Google 的「選擇帳戶」改選學校帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b>；清單裡沒有學校帳號，先在 Chrome 點右上角的頭像 →「新增」，用學校帳號登入 Google 再回來。`,
   "cancelled": () => "登入已取消。",
   "state": () => "登入逾時，請再按一次登入。",
   "google": () => "Google 登入驗證失敗，請再試一次。",
