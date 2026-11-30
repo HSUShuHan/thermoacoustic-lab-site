@@ -53,8 +53,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const toLocal = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(0, 16) : "");
 const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
-const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者優先）", phase2: "第二階段（全班）", closed: "選題已截止" };
-const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程",
+const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者填志願）", phase2: "第二階段（全班先選先得）", closed: "選題已截止" };
+const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程", prefs: "填志願", alloc: "志願分配",
   "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次", "rollcall-delete": "刪除點名", "link-denied": "投影片連結被拒", "link-revoke": "作廢投影片連結" };
 const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
@@ -100,13 +100,25 @@ function render() {
 
     <h2>時程</h2>
     <form id="sched" class="form-grid">
-      <label>第一階段開放（不及格者）<input type="datetime-local" name="phase1_at" value="${toLocal(d.course.phase1_at)}"></label>
-      <label>第二階段開放（全班）<input type="datetime-local" name="phase2_at" value="${toLocal(d.course.phase2_at)}"></label>
+      <label>第一階段開放（不及格者填志願）<input type="datetime-local" name="phase1_at" value="${toLocal(d.course.phase1_at)}"></label>
+      <label>第二階段開放（分配志願、全班選題）<input type="datetime-local" name="phase2_at" value="${toLocal(d.course.phase2_at)}"></label>
       <label>選題／換題截止<input type="datetime-local" name="select_end" value="${toLocal(d.course.select_end)}"></label>
       <label>繳交截止<input type="datetime-local" name="deadline_at" value="${toLocal(d.course.deadline_at)}"></label>
       <div><button class="btn sm" type="submit">儲存時程</button></div>
     </form>
     <p class="muted small">時間皆為台灣時間。及格標準 ${d.pass} 分（調整後期中成績），缺考視同不及格。</p>
+
+    <h2>志願分配</h2>
+    <p class="muted small">${d.allocated ? `已於 ${fmt(d.allocated)} 依下表順位分配。` : `第二階段開放時自動分配。下表「分配結果」是以目前志願<b>現在分配的話</b>的預覽。`}
+      順位＝期中分數由低到高（缺考排最後），同分依 sha256(種子:學號) 排序，種子 <code>${esc(d.course.alloc_seed ?? "")}</code>。已有題目的同學（例如教師先指定）保留原題並占名額。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>順位</th><th>學號</th><th>姓名</th><th>期中</th>${Array.from({ length: 5 }, (_, i) => `<th>志願 ${i + 1}</th>`).join("")}<th>分配結果</th></tr></thead>
+      <tbody>${d.plan.map((r) => `<tr>
+        <td class="num">${r.rank}</td><td class="num">${r.sid}</td><td>${esc(r.name)}</td><td class="num">${r.midterm ?? "缺考"}</td>
+        ${Array.from({ length: 5 }, (_, i) => `<td class="num${r.prefs[i] && r.prefs[i] === r.result ? "" : " muted"}">${r.prefs[i] ?? ""}</td>`).join("")}
+        <td>${r.result ? `<b class="num">${r.result}</b> <span class="muted small">${r.choice ? `第 ${r.choice} 志願` : "非志願（指定或自選）"}</span>` : `<span class="muted">${r.prefs.length ? "志願皆額滿" : "未填"}</span>`}</td>
+      </tr>`).join("") || '<tr><td colspan="10" class="muted">沒有不及格的同學</td></tr>'}</tbody>
+    </table></div>
 
     <h2>各題登記</h2>
     <p class="small"><a href="/api/class/admin/export.csv?course=${course}">下載 CSV（含個人化參數）</a></p>

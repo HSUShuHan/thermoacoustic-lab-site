@@ -82,9 +82,9 @@ const ERR = {
 const PHASE = {
   notyet: (c) => `選題將於 ${fmt(c.schedule.phase1)} 開放。`,
   phase1: (c) => c.priority
-    ? `第一階段（期中考不及格同學優先），現在可以選題。${fmt(c.schedule.phase2)} 起開放全班。`
-    : `目前是第一階段，只開放期中考不及格的同學選題。你在 ${fmt(c.schedule.phase2)} 起可以選剩下的題目。`,
-  phase2: () => "第二階段，全班皆可選剩下的題目。",
+    ? `第一階段：請在 ${fmt(c.schedule.phase2)} 前填好志願（最多 ${c.maxPrefs} 個，可以隨時修改）。截止後依期中分數由低到高分配，分到的題目會直接登記給你。`
+    : `第一階段由期中考不及格的同學填志願，${fmt(c.schedule.phase2)} 分配完成後，你可以從剩下的題目選一題（先選先得）。`,
+  phase2: () => "第二階段：志願已分配完成，全班可以選剩下的題目（先選先得）。",
   closed: () => "選題已截止。要換題請聯絡老師。",
 };
 
@@ -100,20 +100,43 @@ function renderCourse(c) {
     const isMine = mine?.id === t.id;
     const full = left <= 0 && !isMine;
     const label = isMine ? "你的題目" : mine ? "換成這題" : "選這題";
+    const k = c.prefs.indexOf(t.id);
+    const btn = c.canPrefer
+      ? `<button class="btn sm${k >= 0 ? " outline" : ""}" data-addpref="${esc(t.id)}" data-course="${esc(c.slug)}"
+          ${k >= 0 || c.prefs.length >= c.maxPrefs ? "disabled" : ""}>${k >= 0 ? `第 ${k + 1} 志願` : "加入志願"}</button>`
+      : `<button class="btn sm${isMine ? " outline" : ""}" data-pick="${esc(t.id)}" data-course="${esc(c.slug)}"
+          ${isMine || full || !c.canSelect ? "disabled" : ""}>${label}</button>`;
     return `<div class="topic${isMine ? " is-mine" : ""}">
       <div><span class="id">${esc(t.id)}</span><span class="t">${esc(t.title)}</span></div>
       <div class="g">器材：${esc(t.gear)}</div>
       <div class="p">你的參數：${esc(t.preview)}</div>
       <div class="right">
         <span class="seats${left <= 0 ? " full" : ""}">${left <= 0 ? "額滿" : `剩 ${left} 名`}（${t.taken}/${t.capacity}）</span>
-        <button class="btn sm${isMine ? " outline" : ""}" data-pick="${esc(t.id)}" data-course="${esc(c.slug)}"
-          ${isMine || full || !c.canSelect ? "disabled" : ""}>${label}</button>
+        ${btn}
       </div>
     </div>`;
   };
+  const title = (id) => c.topics.find((t) => t.id === id)?.title ?? "";
+  const prefCard = c.canPrefer ? `<div class="card mine">
+      <h3 style="margin-top:0">我的志願</h3>
+      ${c.order?.rank ? `<p style="margin:0 0 8px">你的分配順位：<b>第 ${c.order.rank}／${c.order.total}</b></p>` : ""}
+      ${Array.from({ length: c.maxPrefs }, (_, i) => `<label class="pref" style="display:flex;gap:8px;align-items:center;margin:6px 0">
+        <span class="muted small" style="min-width:4.5em">第 ${i + 1} 志願</span>
+        <select data-pref="${i}" data-course="${esc(c.slug)}" style="flex:1;width:0;min-width:0;font:inherit;padding:6px">
+          <option value="">（不填）</option>
+          ${c.topics.map((t) => `<option value="${esc(t.id)}"${c.prefs[i] === t.id ? " selected" : ""}>${esc(t.id)} ${esc(t.title)}</option>`).join("")}
+        </select></label>`).join("")}
+      <p class="muted small" style="margin:10px 0 0">改了就自動儲存。分配時從順位 1 開始，每人依序拿「志願中第一個還有名額的題目」，所以照真正想做的順序填就好，不用猜別人。
+        順位由期中分數由低到高排，同分以抽籤決定（籤在分配前就固定）。建議 ${c.maxPrefs} 個都填；志願全部額滿的話，第二階段再從剩下的題目選。</p>
+    </div>` : "";
+  const allocNote = c.phase !== "phase1" && c.phase !== "notyet" && c.order
+    ? mine && c.prefs.includes(mine.id) ? `<p class="muted small">依志願分配：第 ${c.prefs.indexOf(mine.id) + 1} 志願（分配順位 ${c.order.rank}／${c.order.total}）。</p>`
+      : !mine && c.canSelect ? `<div class="note warn">${c.prefs.length ? "你的志願在輪到你時都已額滿" : "你沒有填志願"}，請從下面剩下的題目選一題。</div>` : ""
+    : "";
   return `<section class="course">
     <h2>${esc(c.name)} 實驗作業</h2>
-    <div class="note${c.canSelect ? " ok" : ""}">${PHASE[c.phase](c)}</div>
+    <div class="note${c.canSelect || c.canPrefer ? " ok" : ""}">${PHASE[c.phase](c)}</div>
+    ${prefCard}${allocNote}
     ${mine ? `<div class="card mine">
         <div class="muted small">你登記的題目</div>
         <h3 style="margin-top:4px"><span class="id" style="font-family:var(--font-mono)">${esc(mine.id)}</span> ${esc(mine.title)}</h3>
@@ -177,7 +200,31 @@ function showGuest() {
 
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/"; };
 
+async function savePrefs(course, list) {
+  try { await api("/lab/prefs", { course: course.slug, topics: list }); toast("已儲存志願"); } catch (e) { toast(e.message, true); }
+  load();
+}
+
+// 改某個志願：選到已在別格的題目就互換；清空的格子往後補齊
+document.addEventListener("change", (ev) => {
+  const sel = ev.target.closest("[data-pref]");
+  if (!sel) return;
+  const course = state.courses.find((c) => c.slug === sel.dataset.course);
+  const list = Array.from({ length: course.maxPrefs }, (_, i) => course.prefs[i] ?? "");
+  const i = Number(sel.dataset.pref);
+  const j = list.indexOf(sel.value);
+  if (sel.value && j >= 0 && j !== i) list[j] = list[i];
+  list[i] = sel.value;
+  savePrefs(course, list.filter(Boolean));
+});
+
 document.addEventListener("click", async (ev) => {
+  const add = ev.target.closest("[data-addpref]");
+  if (add) {
+    const course = state.courses.find((c) => c.slug === add.dataset.course);
+    add.disabled = true;
+    return savePrefs(course, [...course.prefs, add.dataset.addpref]);
+  }
   const pick = ev.target.closest("[data-pick]");
   const cancel = ev.target.closest("[data-cancel]");
   if (pick) {

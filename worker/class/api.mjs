@@ -23,6 +23,7 @@ const LINK_AFTER_MIN = 15;
 const STUDENT_DAYS = 180;
 const TEACHER_DAYS = 30;
 const PASS = 60;
+const MAX_PREFS = 5;
 
 function decodeJwtPayload(jwt) {
   const p = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
@@ -158,11 +159,67 @@ function phaseOf(course, now = Date.now()) {
 
 const failing = (r) => r.midterm === null || r.midterm < PASS;
 
-function canSelect(course, rosterRow) {
-  const phase = phaseOf(course);
-  if (phase === "phase2") return true;
-  if (phase === "phase1") return failing(rosterRow);
-  return false;
+// 第一階段只填志願；第二階段開始時先分配，之後全班先選先得。
+const canSelect = (course) => phaseOf(course) === "phase2";
+const canPrefer = (course, rosterRow) => phaseOf(course) === "phase1" && failing(rosterRow);
+
+// 分配順位：不及格者依期中分數由低到高，缺考排在不及格者最後；同分用 sha256(種子 + 學號) 決定，種子分配前就固定。
+async function priorityOrder(env, course) {
+  const c = await env.CLASS_DB.prepare("SELECT alloc_seed FROM courses WHERE slug = ?").bind(course).first();
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT r.sid, r.name, r.klass, r.midterm, p.topics FROM roster r
+       LEFT JOIN preferences p ON p.course = r.course AND p.sid = r.sid
+      WHERE r.course = ? AND r.status = 'active' AND (r.midterm IS NULL OR r.midterm < ?)`,
+  ).bind(course, PASS).all();
+  for (const r of results) {
+    r.tie = await sha256(`${c?.alloc_seed ?? ""}:${r.sid}`);
+    r.prefs = r.topics ? JSON.parse(r.topics) : [];
+    delete r.topics;
+  }
+  results.sort((a, b) => (a.midterm === null) - (b.midterm === null) || (a.midterm ?? 0) - (b.midterm ?? 0) || (a.tie < b.tie ? -1 : 1));
+  results.forEach((r, i) => { r.rank = i + 1; });
+  return results;
+}
+
+// 依順位逐一給「志願中第一個還有名額的題目」。已有題目的（例如教師先指定）保留原題、占用名額。
+async function planAllocation(env, course) {
+  const order = await priorityOrder(env, course);
+  const { results: regs } = await env.CLASS_DB.prepare("SELECT sid, topic FROM registrations WHERE course = ?").bind(course).all();
+  const held = new Map(regs.map((r) => [r.sid, r.topic]));
+  const taken = {};
+  for (const r of regs) taken[r.topic] = (taken[r.topic] ?? 0) + 1;
+  for (const r of order) {
+    if (held.has(r.sid)) {
+      r.result = held.get(r.sid);
+      r.kept = true;
+      r.choice = r.prefs.includes(r.result) ? r.prefs.indexOf(r.result) + 1 : null;
+      continue;
+    }
+    const i = r.prefs.findIndex((t) => (taken[t] ?? 0) < CAPACITY);
+    r.result = i < 0 ? null : r.prefs[i];
+    r.choice = i < 0 ? null : i + 1;
+    if (r.result) taken[r.result] = (taken[r.result] ?? 0) + 1;
+  }
+  return order;
+}
+
+// 進入第二階段後第一個請求觸發分配（學生、教師都會觸發）。認領與寫入在同一個 batch（交易）內，只會分配一次。
+async function ensureAllocated(env, course) {
+  const c = await env.CLASS_DB.prepare("SELECT * FROM courses WHERE slug = ?").bind(course).first();
+  if (!c || c.allocated_at || phaseOf(c) === "notyet" || phaseOf(c) === "phase1") return;
+  const plan = await planAllocation(env, course);
+  const now = Date.now();
+  const mine = "(SELECT allocated_at FROM courses WHERE slug = ?) = ?";
+  const got = plan.filter((r) => !r.kept && r.result);
+  await env.CLASS_DB.batch([
+    env.CLASS_DB.prepare("UPDATE courses SET allocated_at = ? WHERE slug = ? AND allocated_at IS NULL").bind(now, course),
+    ...got.map((r) => env.CLASS_DB.prepare(
+      `INSERT OR IGNORE INTO registrations (course, sid, topic, created_at, updated_at) SELECT ?, ?, ?, ?, ? WHERE ${mine}`,
+    ).bind(course, r.sid, r.result, now, now, course, now)),
+    ...plan.filter((r) => !r.kept).map((r) => env.CLASS_DB.prepare(
+      `INSERT INTO events (at, course, sid, actor, action, detail) SELECT ?, ?, ?, 'system', 'alloc', ? WHERE ${mine}`,
+    ).bind(now, course, r.sid, r.result ? `順位 ${r.rank}：第 ${r.choice} 志願 ${r.result}` : `順位 ${r.rank}：志願皆額滿或未填`, course, now)),
+  ]);
 }
 
 async function counts(env, course) {
@@ -176,16 +233,23 @@ async function me(env, user) {
   if (user.role === "teacher" || user.role === "classroom") return json({ email: user.email, role: user.role, course: user.course });
   const { results: rows } = await env.CLASS_DB.prepare(
     `SELECT r.*, c.name AS course_name, c.semester, c.lab_url, c.phase1_at, c.phase2_at, c.select_end, c.deadline_at,
-            g.topic AS my_topic
+            c.allocated_at, g.topic AS my_topic, p.topics AS prefs
        FROM roster r JOIN courses c ON c.slug = r.course
        LEFT JOIN registrations g ON g.course = r.course AND g.sid = r.sid
+       LEFT JOIN preferences p ON p.course = r.course AND p.sid = r.sid
       WHERE r.sid = ? AND r.status = 'active' ORDER BY r.course`,
   ).bind(user.sid).all();
   const courses = [];
   for (const r of rows) {
     const course = { slug: r.course, phase1_at: r.phase1_at, phase2_at: r.phase2_at, select_end: r.select_end };
+    if (!r.allocated_at && phaseOf(course) !== "phase1" && phaseOf(course) !== "notyet") {
+      await ensureAllocated(env, r.course);
+      const g = await env.CLASS_DB.prepare("SELECT topic FROM registrations WHERE course = ? AND sid = ?").bind(r.course, r.sid).first();
+      r.my_topic = g?.topic ?? null;
+    }
     const taken = await counts(env, r.course);
     const mine = r.my_topic ? findTopic(r.course, r.my_topic) : null;
+    const order = failing(r) ? await priorityOrder(env, r.course) : null;
     courses.push({
       slug: r.course,
       name: r.course_name,
@@ -194,7 +258,11 @@ async function me(env, user) {
       schedule: { phase1: r.phase1_at, phase2: r.phase2_at, selectEnd: r.select_end, deadline: r.deadline_at },
       phase: phaseOf(course),
       priority: failing(r),
-      canSelect: canSelect(course, r),
+      canSelect: canSelect(course),
+      canPrefer: canPrefer(course, r),
+      prefs: r.prefs ? JSON.parse(r.prefs) : [],
+      maxPrefs: MAX_PREFS,
+      order: order ? { rank: order.find((o) => o.sid === r.sid)?.rank, total: order.length } : null,
       mine: mine ? { id: mine.id, title: mine.title, gear: mine.gear, param: paramFor(mine, r.sid) } : null,
       topics: topicList(r.course).map((t) => ({
         id: t.id, title: t.title, gear: t.gear, group: t.group,
@@ -218,9 +286,10 @@ async function select(env, user, body) {
   const r = await rosterRow(env, course, user.sid);
   if (!r) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!findTopic(course, topic)) return fail(400, "bad-topic", "沒有這個題目。");
-  if (!canSelect(r, r)) {
+  await ensureAllocated(env, course);
+  if (!canSelect(r)) {
     const phase = phaseOf(r);
-    const msg = phase === "phase1" ? "第一階段只開放期中考不及格的同學選題，請等第二階段。"
+    const msg = phase === "phase1" ? "第一階段是填志願，第二階段開始時依分配順位分配題目。"
       : phase === "notyet" ? "選題尚未開放。" : "選題已截止，要換題請聯絡老師。";
     return fail(403, "closed", msg);
   }
@@ -243,12 +312,32 @@ async function cancel(env, user, body) {
   const { course } = body ?? {};
   const r = await rosterRow(env, course, user.sid);
   if (!r) return fail(403, "not-enrolled", "你不在這門課的名單中。");
-  const phase = phaseOf(r);
-  if (phase === "notyet" || phase === "closed") return fail(403, "closed", "目前不能取消，請聯絡老師。");
+  if (phaseOf(r) !== "phase2") return fail(403, "closed", "目前不能取消，請聯絡老師。");
   const old = await env.CLASS_DB.prepare("SELECT topic FROM registrations WHERE course = ? AND sid = ?").bind(course, user.sid).first();
   if (!old) return json({ ok: true });
   await env.CLASS_DB.prepare("DELETE FROM registrations WHERE course = ? AND sid = ?").bind(course, user.sid).run();
   await log(env, user.email, "cancel", { course, sid: user.sid, detail: old.topic });
+  return json({ ok: true });
+}
+
+async function savePrefs(env, user, body) {
+  const { course, topics } = body ?? {};
+  const r = await rosterRow(env, course, user.sid);
+  if (!r) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!canPrefer(r, r)) return fail(403, "closed", phaseOf(r) === "phase1" ? "填志願只開放期中考不及格的同學。" : "現在不是填志願的時間。");
+  const list = Array.isArray(topics) ? topics.filter(Boolean) : [];
+  if (list.length > MAX_PREFS) return fail(400, "too-many", `最多填 ${MAX_PREFS} 個志願。`);
+  if (new Set(list).size !== list.length) return fail(400, "dup", "志願不能重複。");
+  if (list.some((t) => !findTopic(course, t))) return fail(400, "bad-topic", "沒有這個題目。");
+  if (!list.length) {
+    await env.CLASS_DB.prepare("DELETE FROM preferences WHERE course = ? AND sid = ?").bind(course, user.sid).run();
+  } else {
+    await env.CLASS_DB.prepare(
+      `INSERT INTO preferences (course, sid, topics, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (course, sid) DO UPDATE SET topics = excluded.topics, updated_at = excluded.updated_at`,
+    ).bind(course, user.sid, JSON.stringify(list), Date.now()).run();
+  }
+  await log(env, user.email, "prefs", { course, sid: user.sid, detail: list.join(" > ") || "(清空)" });
   return json({ ok: true });
 }
 
@@ -258,6 +347,9 @@ async function overview(env, url) {
   const course = url.searchParams.get("course");
   const c = await env.CLASS_DB.prepare("SELECT * FROM courses WHERE slug = ?").bind(course).first();
   if (!c) return fail(404, "no-course", "沒有這門課。");
+  await ensureAllocated(env, course);
+  const allocated = (await env.CLASS_DB.prepare("SELECT allocated_at FROM courses WHERE slug = ?").bind(course).first())?.allocated_at ?? null;
+  const plan = (await planAllocation(env, course)).map(({ tie, ...r }) => r);
   const { results: roster } = await env.CLASS_DB.prepare(
     `SELECT r.sid, r.name, r.klass, r.midterm, r.status, g.topic, g.updated_at,
             (SELECT MAX(at) FROM events e WHERE e.sid = r.sid AND e.action = 'login') AS last_login
@@ -272,6 +364,9 @@ async function overview(env, url) {
     phase: phaseOf(c),
     pass: PASS,
     capacity: CAPACITY,
+    allocated,
+    // 尚未分配時是「現在分配的話」的預覽；分配後保留順位與志願供查證
+    plan,
     topics: topicList(course).map(({ id, title, gear, group }) => ({ id, title, gear, group })),
     roster: roster.map((r) => {
       const t = r.topic ? findTopic(course, r.topic) : null;
@@ -470,6 +565,7 @@ export async function handleClassApi(request, env, url) {
   if (user.role === "student") {
     if (path === "/lab/select" && method === "POST") return select(env, user, body);
     if (path === "/lab/cancel" && method === "POST") return cancel(env, user, body);
+    if (path === "/lab/prefs" && method === "POST") return savePrefs(env, user, body);
   }
   if (user.role === "teacher") {
     if (path === "/admin/overview" && method === "GET") return overview(env, url);
