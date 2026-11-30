@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
 <link rel="stylesheet" href="/class/class.css">
+<script src="/class/i18n.js"></script>
 <style>
 main h2 { font-size: 1.1rem; margin: 1.6rem 0 .4rem; }
 main li { margin: .25rem 0; }
@@ -14,10 +15,11 @@ main li { margin: .25rem 0; }
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="mark" href="/class/">熱聲實驗室 · 課堂系統</a>
+  <a class="mark" href="/class/"><span class="l-zh">熱聲實驗室 · 課堂系統</span><span class="l-en">Thermoacoustic Lab · Class Portal</span></a>
 </div></header>
 
 <main class="wrap">
+<div class="l-zh">
   <h1>隱私權政策</h1>
   <p class="sub">熱聲實驗室課堂系統（thermoacoustictw.org/class）</p>
 
@@ -49,6 +51,41 @@ main li { margin: .25rem 0; }
   <p>如需查詢、更正或刪除你的資料，或對本政策有疑問，請寄信給許書涵老師：<a href="mailto:bookhsu@ntut.edu.tw">bookhsu@ntut.edu.tw</a>。</p>
 
   <p class="muted small">最後更新：2026 年 11 月 30 日</p>
+</div>
+
+<div class="l-en">
+  <h1>Privacy Policy</h1>
+  <p class="sub">Thermoacoustic Lab Class Portal (thermoacoustictw.org/class)</p>
+
+  <p>This system was built by Prof. Shu-Han Hsu, Department of Mechanical Engineering, National Taipei University of Technology, and is used only by enrolled students for lab assignment topic selection, submission and in-class roll call. Google sign-in is used only to confirm that you are an enrolled student; the system does not read your Gmail, Drive or any other Google data.</p>
+
+  <h2>Data we receive from Google</h2>
+  <ul>
+    <li>Your school email address and name (the OpenID Connect <code>email</code> and <code>profile</code> scopes).</li>
+    <li>The student ID in your email is matched against the course roster; accounts not on the roster cannot use the system.</li>
+  </ul>
+
+  <h2>Data the system stores</h2>
+  <ul>
+    <li><b>Course roster</b>: student ID, name, class, and the midterm score needed to set the topic selection order (imported by the instructor).</li>
+    <li><b>Topics and preferences</b>: the topic you registered, your preference order, and when you made them.</li>
+    <li><b>Attendance</b>: check-in time, method and result. When you check in with your phone's location, the coordinates at that moment, your distance from the classroom and the location accuracy are recorded; coordinates are deleted automatically after two years.</li>
+    <li><b>Sign-in sessions</b>: the browser cookie holds only a random token; the server stores its hash, your email, your browser type (User-Agent) and an expiry time. Student sessions expire after about six months and are deleted when you sign out.</li>
+    <li><b>Activity log</b>: the time and account of actions such as sign-in, topic selection and topic changes, kept for verification and dispute resolution.</li>
+  </ul>
+
+  <h2>Use and sharing</h2>
+  <ul>
+    <li>Used only for teaching and grading in these courses, and visible only to the instructor.</li>
+    <li>Never sold, shared with third parties, or used for advertising.</li>
+    <li>Stored in Cloudflare's cloud database (D1); all traffic is encrypted (HTTPS).</li>
+  </ul>
+
+  <h2>Access, correction and deletion</h2>
+  <p>To access, correct or delete your data, or with any questions about this policy, email Prof. Hsu at <a href="mailto:bookhsu@ntut.edu.tw">bookhsu@ntut.edu.tw</a>.</p>
+
+  <p class="muted small">Last updated: November 30, 2026</p>
+</div>
 </main>
 </body>
 </html>

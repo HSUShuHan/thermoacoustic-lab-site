@@ -8,29 +8,35 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
 <link rel="stylesheet" href="/class/class.css">
+<script src="/class/i18n.js"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="mark" href="/class/">熱聲實驗室 · 課堂系統</a>
+  <a class="mark" href="/class/"><span class="l-zh">熱聲實驗室 · 課堂系統</span><span class="l-en">Thermoacoustic Lab · Class Portal</span></a>
   <div class="who" id="who"></div>
 </div></header>
 
 <main class="wrap">
   <div id="inapp" class="note warn hidden">
-    你正在 LINE（或其他 App）內建的瀏覽器裡，Google 不允許在這裡登入。<br>
-    請點右上角「⋯」選「用預設瀏覽器開啟」，或複製網址貼到 Safari／Chrome。
-    <div style="margin-top:8px"><button class="btn sm outline" id="copy">複製網址</button></div>
+    <span class="l-zh">你正在 LINE（或其他 App）內建的瀏覽器裡，Google 不允許在這裡登入。<br>
+    請點右上角「⋯」選「用預設瀏覽器開啟」，或複製網址貼到 Safari／Chrome。</span>
+    <span class="l-en">You are in the built-in browser of LINE (or another app), where Google does not allow sign-in.<br>
+    Tap "⋯" at the top right and choose "Open in default browser", or copy the address into Safari or Chrome.</span>
+    <div style="margin-top:8px"><button class="btn sm outline" id="copy"><span class="l-zh">複製網址</span><span class="l-en">Copy address</span></button></div>
   </div>
 
   <section id="guest" class="hidden">
-    <h1>實驗作業選題</h1>
-    <p class="sub">115-1 動力學（機械二甲）、熱力學（機械二乙）</p>
+    <h1><span class="l-zh">實驗作業選題</span><span class="l-en">Lab Assignment Topics</span></h1>
+    <p class="sub"><span class="l-zh">115-1 動力學（機械二甲）、熱力學（機械二乙）</span><span class="l-en">Fall 2026: Dynamics (ME 2A) and Thermodynamics (ME 2B)</span></p>
     <div id="err" class="note warn hidden"></div>
-    <p>請用學校 Google 帳號 <b>t學號@ntut.org.tw</b> 登入（有 <b>學號@mail.ntut.edu.tw</b> 帳號的也可以用）。系統會用信箱裡的學號對應選課名單，不用另外填資料。</p>
-    <p><button class="btn lg" id="login">使用學校 Google 帳號登入</button></p>
-    <p class="small">第一次使用？先看<a href="/class/guide" target="_blank" rel="noopener">課堂系統使用說明</a>（登入、點名、選題規則）。</p>
-    <p class="muted small">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
-    <p class="muted">登入後這台裝置會記住你約半年。換手機或清除瀏覽器資料時，重新登入一次即可。系統只讀取你的姓名與學校信箱，詳見<a href="/class/privacy">隱私權政策</a>。</p>
+    <p class="l-zh">請用學校 Google 帳號 <b>t學號@ntut.org.tw</b> 登入（有 <b>學號@mail.ntut.edu.tw</b> 帳號的也可以用）。系統會用信箱裡的學號對應選課名單，不用另外填資料。</p>
+    <p class="l-en">Sign in with your school Google account <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b> (a <b style="white-space:nowrap">&lt;student ID&gt;@mail.ntut.edu.tw</b> account also works). The system matches the student ID in your email to the course roster, so there is nothing else to fill in.</p>
+    <p><button class="btn lg" id="login"><span class="l-zh">使用學校 Google 帳號登入</span><span class="l-en">Sign in with school Google account</span></button></p>
+    <p class="small"><span class="l-zh">第一次使用？先看<a href="/class/guide" target="_blank" rel="noopener">課堂系統使用說明</a>（登入、點名、選題規則）。</span><span class="l-en">First time? See the <a href="/class/guide" target="_blank" rel="noopener">portal guide</a> (sign-in, roll call, topic rules; in Chinese).</span></p>
+    <p class="muted small l-zh">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
+    <p class="muted small l-en">School account missing from Google's account chooser? Add it to the browser first: in Chrome, tap your profile picture at the top right → "Add", sign in to Google with <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b>, then come back and sign in here.</p>
+    <p class="muted l-zh">登入後這台裝置會記住你約半年。換手機或清除瀏覽器資料時，重新登入一次即可。系統只讀取你的姓名與學校信箱，詳見<a href="/class/privacy">隱私權政策</a>。</p>
+    <p class="muted l-en">This device stays signed in for about six months. If you switch phones or clear browser data, just sign in again. The system reads only your name and school email; see the <a href="/class/privacy">privacy policy</a>.</p>
   </section>
 
   <section id="app" class="hidden"></section>
@@ -40,13 +46,11 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const TZ = 8 * 3600e3;
-const fmt = (ms) => {
-  if (!ms) return "未定";
-  const d = new Date(ms + TZ);
-  const w = "日一二三四五六"[d.getUTCDay()];
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${w}）${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-};
+const fmt = fmtTW;
+const COURSE_EN = { dynamics: "Dynamics", thermodynamics: "Thermodynamics" };
+const cname = (c) => L(c.name, COURSE_EN[c.slug] ?? c.name);
+// 題目的英文欄位放在 t.en；中文模式直接用原欄位
+const tt = (t) => (LANG === "en" && t.en ? { ...t, ...t.en } : t);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function toast(msg, err = false) {
@@ -62,38 +66,42 @@ async function api(path, body) {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤，請稍後再試。"), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(trMsg(data.message) || L("發生錯誤，請稍後再試。", "Something went wrong. Please try again later.")), { status: res.status });
   return data;
 }
 
 // LINE、Facebook、Instagram 等 App 內建瀏覽器擋 Google 登入
 if (/\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent)) $("#inapp").classList.remove("hidden");
 $("#copy").onclick = async () => {
-  try { await navigator.clipboard.writeText(location.href); toast("已複製網址"); } catch { prompt("請複製這個網址：", location.href); }
+  try { await navigator.clipboard.writeText(location.href); toast(L("已複製網址", "Address copied")); } catch { prompt(L("請複製這個網址：", "Copy this address:"), location.href); }
 };
 
 const ERR = {
-  "not-enrolled": (e) => `${esc(e)} 不在 115-1 動力學或熱力學的選課名單中（撤選的同學無法登入）。如果你有修課，請聯絡老師。`,
-  "not-school": (e) => `${esc(e)} 不是學校帳號。請再按一次登入，在 Google 的「選擇帳戶」改選學校帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b>；清單裡沒有學校帳號，先在 Chrome 點右上角的頭像 →「新增」，用學校帳號登入 Google 再回來。`,
-  "cancelled": () => "登入已取消。",
-  "state": () => "登入逾時，請再按一次登入。",
-  "google": () => "Google 登入驗證失敗，請再試一次。",
-  "not-configured": () => "系統尚未開放登入。",
+  "not-enrolled": (e) => L(`${esc(e)} 不在 115-1 動力學或熱力學的選課名單中（撤選的同學無法登入）。如果你有修課，請聯絡老師。`,
+    `${esc(e)} is not on the Fall 2026 Dynamics or Thermodynamics roster (students who dropped the course cannot sign in). If you are taking the course, please contact the instructor.`),
+  "not-school": (e) => L(`${esc(e)} 不是學校帳號。請再按一次登入，在 Google 的「選擇帳戶」改選學校帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b>；清單裡沒有學校帳號，先在 Chrome 點右上角的頭像 →「新增」，用學校帳號登入 Google 再回來。`,
+    `${esc(e)} is not a school account. Sign in again and pick your school account <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b> in Google's account chooser. If it is not listed, first tap your profile picture at the top right of Chrome → "Add", sign in to Google with your school account, then come back.`),
+  "cancelled": () => L("登入已取消。", "Sign-in was cancelled."),
+  "state": () => L("登入逾時，請再按一次登入。", "Sign-in timed out. Please sign in again."),
+  "google": () => L("Google 登入驗證失敗，請再試一次。", "Google sign-in verification failed. Please try again."),
+  "not-configured": () => L("系統尚未開放登入。", "Sign-in is not open yet."),
 };
 
 const PHASE = {
-  notyet: (c) => `選題將於 ${fmt(c.schedule.phase1)} 開放。`,
+  notyet: (c) => L(`選題將於 ${fmt(c.schedule.phase1)} 開放。`, `Topic selection opens ${fmt(c.schedule.phase1)}.`),
   phase1: (c) => c.priority
-    ? `第一階段：請在 ${fmt(c.schedule.phase2)} 前填好志願（最多 ${c.maxPrefs} 個，可以隨時修改）。截止後依期中分數由低到高分配，分到的題目會直接登記給你。`
-    : `第一階段由期中考不及格的同學填志願，${fmt(c.schedule.phase2)} 分配完成後，你可以從剩下的題目選一題（先選先得）。`,
-  phase2: () => "第二階段：志願已分配完成，全班可以選剩下的題目（先選先得）。",
-  closed: () => "選題已截止。要換題請聯絡老師。",
+    ? L(`第一階段：請在 ${fmt(c.schedule.phase2)} 前填好志願（最多 ${c.maxPrefs} 個，可以隨時修改）。截止後依期中分數由低到高分配，分到的題目會直接登記給你。`,
+      `Phase 1: list your preferences before ${fmt(c.schedule.phase2)} (up to ${c.maxPrefs}; you can change them any time). Topics are then assigned in order of midterm score, lowest first, and the topic you get is registered for you.`)
+    : L(`第一階段由期中考不及格的同學填志願，${fmt(c.schedule.phase2)} 分配完成後，你可以從剩下的題目選一題（先選先得）。`,
+      `In phase 1, students who scored below 60 on the midterm list preferences. After assignment on ${fmt(c.schedule.phase2)}, you can pick one of the remaining topics (first come, first served).`),
+  phase2: () => L("第二階段：志願已分配完成，全班可以選剩下的題目（先選先得）。", "Phase 2: preferences have been assigned. Everyone can now pick from the remaining topics (first come, first served)."),
+  closed: () => L("選題已截止。要換題請聯絡老師。", "Topic selection has closed. Contact the instructor to change topics."),
 };
 
 function renderCourse(c) {
-  const mine = c.mine;
+  const mine = c.mine && tt(c.mine);
   const groups = [];
-  for (const t of c.topics) {
+  for (const t of c.topics.map(tt)) {
     if (!groups.length || groups.at(-1).name !== t.group) groups.push({ name: t.group, items: [] });
     groups.at(-1).items.push(t);
   }
@@ -101,58 +109,60 @@ function renderCourse(c) {
     const left = t.capacity - t.taken;
     const isMine = mine?.id === t.id;
     const full = left <= 0 && !isMine;
-    const label = isMine ? "你的題目" : mine ? "換成這題" : "選這題";
+    const label = isMine ? L("你的題目", "Your topic") : mine ? L("換成這題", "Switch to this") : L("選這題", "Pick this");
     const k = c.prefs.indexOf(t.id);
     const btn = c.canPrefer
       ? `<button class="btn sm${k >= 0 ? " outline" : ""}" data-addpref="${esc(t.id)}" data-course="${esc(c.slug)}"
-          ${k >= 0 || c.prefs.length >= c.maxPrefs ? "disabled" : ""}>${k >= 0 ? `第 ${k + 1} 志願` : "加入志願"}</button>`
+          ${k >= 0 || c.prefs.length >= c.maxPrefs ? "disabled" : ""}>${k >= 0 ? L(`第 ${k + 1} 志願`, `Choice ${k + 1}`) : L("加入志願", "Add to list")}</button>`
       : `<button class="btn sm${isMine ? " outline" : ""}" data-pick="${esc(t.id)}" data-course="${esc(c.slug)}"
           ${isMine || full || !c.canSelect ? "disabled" : ""}>${label}</button>`;
     return `<div class="topic${isMine ? " is-mine" : ""}">
       <div><span class="id">${esc(t.id)}</span><span class="t">${esc(t.title)}</span></div>
-      <div class="g">器材：${esc(t.gear)}</div>
-      <div class="p">你的參數：${esc(t.preview)}</div>
+      <div class="g">${L("器材：", "Equipment: ")}${esc(t.gear)}</div>
+      <div class="p">${L("你的參數：", "Your parameter: ")}${esc(t.preview)}</div>
       <div class="right">
-        <span class="seats${left <= 0 ? " full" : ""}">${left <= 0 ? "額滿" : `剩 ${left} 名`}（${t.taken}/${t.capacity}）</span>
+        <span class="seats${left <= 0 ? " full" : ""}">${left <= 0 ? L("額滿", "Full") : L(`剩 ${left} 名`, `${left} left`)}${L("（", " (")}${t.taken}/${t.capacity}${L("）", ")")}</span>
         ${btn}
       </div>
     </div>`;
   };
-  const title = (id) => c.topics.find((t) => t.id === id)?.title ?? "";
   const prefCard = c.canPrefer ? `<div class="card mine">
-      <h3 style="margin-top:0">我的志願</h3>
-      ${c.order?.rank ? `<p style="margin:0 0 8px">你的分配順位：<b>第 ${c.order.rank}／${c.order.total}</b></p>` : ""}
+      <h3 style="margin-top:0">${L("我的志願", "My preferences")}</h3>
+      ${c.order?.rank ? `<p style="margin:0 0 8px">${L(`你的分配順位：<b>第 ${c.order.rank}／${c.order.total}</b>`, `Your priority: <b>${c.order.rank} of ${c.order.total}</b>`)}</p>` : ""}
       ${Array.from({ length: c.maxPrefs }, (_, i) => `<label class="pref" style="display:flex;gap:8px;align-items:center;margin:6px 0">
-        <span class="muted small" style="min-width:4.5em">第 ${i + 1} 志願</span>
+        <span class="muted small" style="min-width:4.5em">${L(`第 ${i + 1} 志願`, `Choice ${i + 1}`)}</span>
         <select data-pref="${i}" data-course="${esc(c.slug)}" style="flex:1;width:0;min-width:0;font:inherit;padding:6px">
-          <option value="">（不填）</option>
-          ${c.topics.map((t) => `<option value="${esc(t.id)}"${c.prefs[i] === t.id ? " selected" : ""}>${esc(t.id)} ${esc(t.title)}</option>`).join("")}
+          <option value="">${L("（不填）", "(none)")}</option>
+          ${c.topics.map(tt).map((t) => `<option value="${esc(t.id)}"${c.prefs[i] === t.id ? " selected" : ""}>${esc(t.id)} ${esc(t.title)}</option>`).join("")}
         </select></label>`).join("")}
-      <p class="muted small" style="margin:10px 0 0">改了就自動儲存。分配時從順位 1 開始，每人依序拿「志願中第一個還有名額的題目」，所以照真正想做的順序填就好，不用猜別人。
-        順位由期中分數由低到高排，同分以抽籤決定（籤在分配前就固定）。建議 ${c.maxPrefs} 個都填；志願全部額滿的話，第二階段再從剩下的題目選。</p>
+      <p class="muted small" style="margin:10px 0 0">${L(`改了就自動儲存。分配時從順位 1 開始，每人依序拿「志願中第一個還有名額的題目」，所以照真正想做的順序填就好，不用猜別人。
+        順位由期中分數由低到高排，同分以抽籤決定（籤在分配前就固定）。建議 ${c.maxPrefs} 個都填；志願全部額滿的話，第二階段再從剩下的題目選。`,
+        `Changes save automatically. Assignment starts from priority 1; each student in turn gets the first topic on their list that still has a seat, so list topics in the order you really want them. There is no need to guess what others will pick.
+        Priority goes by midterm score, lowest first; ties are broken by a draw fixed before assignment. Fill in all ${c.maxPrefs} choices if you can. If every topic on your list is full, pick from the remaining topics in phase 2.`)}</p>
     </div>` : "";
   const allocNote = c.phase !== "phase1" && c.phase !== "notyet" && c.order
-    ? mine && c.prefs.includes(mine.id) ? `<p class="muted small">依志願分配：第 ${c.prefs.indexOf(mine.id) + 1} 志願（分配順位 ${c.order.rank}／${c.order.total}）。</p>`
-      : !mine && c.canSelect ? `<div class="note warn">${c.prefs.length ? "你的志願在輪到你時都已額滿" : "你沒有填志願"}，請從下面剩下的題目選一題。</div>` : ""
+    ? mine && c.prefs.includes(mine.id) ? `<p class="muted small">${L(`依志願分配：第 ${c.prefs.indexOf(mine.id) + 1} 志願（分配順位 ${c.order.rank}／${c.order.total}）。`, `Assigned from your preferences: choice ${c.prefs.indexOf(mine.id) + 1} (priority ${c.order.rank} of ${c.order.total}).`)}</p>`
+      : !mine && c.canSelect ? `<div class="note warn">${c.prefs.length ? L("你的志願在輪到你時都已額滿，請從下面剩下的題目選一題。", "All your preferences were full by your turn. Please pick one of the remaining topics below.") : L("你沒有填志願，請從下面剩下的題目選一題。", "You did not list any preferences. Please pick one of the remaining topics below.")}</div>` : ""
     : "";
   return `<section class="course">
-    <h2>${esc(c.name)} 實驗作業</h2>
+    <h2>${esc(cname(c))}${L(" 實驗作業", " lab assignment")}</h2>
     <div class="note${c.canSelect || c.canPrefer ? " ok" : ""}">${PHASE[c.phase](c)}</div>
     ${prefCard}${allocNote}
     ${mine ? `<div class="card mine">
-        <div class="muted small">你登記的題目</div>
+        <div class="muted small">${L("你登記的題目", "Your registered topic")}</div>
         <h3 style="margin-top:4px"><span class="id" style="font-family:var(--font-mono)">${esc(mine.id)}</span> ${esc(mine.title)}</h3>
-        <div class="muted small">器材：${esc(mine.gear)}</div>
-        <div class="param">${esc(mine.param.text)}</div>
-        <div class="muted small">N = 學號末兩碼 ${String(mine.param.N).padStart(2, "0")}，末一碼 ${mine.param.d}。實驗影片中必須看得到這個值；實作值與指定值相差 ±10% 內視為符合，計算一律用實測值。</div>
-        ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">取消登記</button>
-          <span class="muted small">要換題可以直接在下方按「換成這題」，原題名額會釋出。</span></p>` : ""}
-      </div>` : c.canSelect ? `<p class="muted">每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。</p>` : ""}
-    <p class="muted small">繳交期限 ${fmt(c.schedule.deadline)}。繳交功能 12/28 開放，也可以照說明頁用 Email 繳交。</p>
+        <div class="muted small">${L("器材：", "Equipment: ")}${esc(mine.gear)}</div>
+        <div class="param">${esc(L(mine.param.text, mine.param.textEn ?? mine.param.text))}</div>
+        <div class="muted small">${L(`N = 學號末兩碼 ${String(mine.param.N).padStart(2, "0")}，末一碼 ${mine.param.d}。實驗影片中必須看得到這個值；實作值與指定值相差 ±10% 內視為符合，計算一律用實測值。`,
+          `N = last two digits of your student ID (${String(mine.param.N).padStart(2, "0")}); last digit d = ${mine.param.d}. This value must be visible in your experiment video. Within ±10% of the assigned value counts as matching; always calculate with your measured values.`)}</div>
+        ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">${L("取消登記", "Cancel registration")}</button>
+          <span class="muted small">${L("要換題可以直接在下方按「換成這題」，原題名額會釋出。", "To change topics, press “Switch to this” below; your old seat is released.")}</span></p>` : ""}
+      </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(c.labUrl)}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
+    <p class="muted small">${L(`繳交期限 ${fmt(c.schedule.deadline)}。繳交功能 12/28 開放，也可以照說明頁用 Email 繳交。`, `Due ${fmt(c.schedule.deadline)}. Online submission opens Dec 28; you can also submit by email as described in the lab assignment guide.`)}</p>
     <div class="card" style="padding-top:4px">
       ${groups.map((g) => `<div class="group">${esc(g.name)}</div>${g.items.map(topicRow).join("")}`).join("")}
     </div>
-    <p class="small"><a href="${esc(c.labUrl)}">實驗作業說明（題卡、報告模板、影片規範）</a></p>
+    <p class="small"><a href="${esc(c.labUrl)}">${L("實驗作業說明（題卡、報告模板、影片規範）", "Lab assignment guide (topic cards, report template, video rules; in Chinese)")}</a></p>
   </section>`;
 }
 
@@ -168,11 +178,11 @@ async function load() {
   if (state.role === "teacher") { location.href = "/class/admin.html"; return; }
   if (state.role === "classroom") { location.href = "/class/live.html"; return; }
   $("#guest").classList.add("hidden");
-  $("#who").innerHTML = `${esc(state.name)} ${esc(state.sid)}<button class="btn sm" id="logout">登出</button>`;
+  $("#who").innerHTML = `${esc(state.name)} ${esc(state.sid)}<button class="btn sm" id="logout">${L("登出", "Sign out")}</button>`;
   $("#logout").onclick = async () => { await api("/auth/logout", {}); location.href = "/class/"; };
   const app = $("#app");
   app.classList.remove("hidden");
-  app.innerHTML = `<div id="rollcall"></div><h1>實驗作業選題</h1><p class="sub">${esc(state.name)}，你好。</p>` + state.courses.map(renderCourse).join("");
+  app.innerHTML = `<div id="rollcall"></div><h1>${L("實驗作業選題", "Lab Assignment Topics")}</h1><p class="sub">${L(`${esc(state.name)}，你好。`, `Hello, ${esc(state.name)}.`)}</p>` + state.courses.map(renderCourse).join("");
   loadRollCall();
 }
 
@@ -182,15 +192,18 @@ async function loadRollCall() {
   try { s = await api("/attend/status"); } catch { return; }
   const box = $("#rollcall");
   if (!box) return;
+  const rname = (r) => L(r.course_name, COURSE_EN[r.course] ?? r.course_name);
   const open = s.open.map((r) => r.status === "present"
-    ? `<div class="note ok">${esc(r.course_name)}：這堂課你已簽到。</div>`
-    : `<div class="card mine"><h3 style="margin:0 0 8px">${esc(r.course_name)} 正在點名</h3>
-        <a class="btn lg" style="display:block;text-align:center;text-decoration:none" href="/class/checkin">${r.status === "pending" ? "待老師確認，再簽一次" : "簽到"}</a></div>`).join("");
+    ? `<div class="note ok">${L(`${esc(rname(r))}：這堂課你已簽到。`, `${esc(rname(r))}: you are checked in for this class.`)}</div>`
+    : `<div class="card mine"><h3 style="margin:0 0 8px">${L(`${esc(rname(r))} 正在點名`, `${esc(rname(r))}: roll call in progress`)}</h3>
+        <a class="btn lg" style="display:block;text-align:center;text-decoration:none" href="/class/checkin">${r.status === "pending" ? L("待老師確認，再簽一次", "Awaiting confirmation; check in again") : L("簽到", "Check in")}</a></div>`).join("");
   const totals = s.totals.filter((t) => t.calls).map((t) => {
     const c = state.courses.find((x) => x.slug === t.course);
-    return `${esc(c?.name ?? t.course)} 出席 ${t.present ?? 0}／${t.calls} 次${t.pending ? `（待確認 ${t.pending}）` : ""}`;
-  }).join("；");
-  box.innerHTML = open + (totals ? `<p class="muted small">點名紀錄：${totals}</p>` : "");
+    const n = esc(c ? cname(c) : t.course);
+    return L(`${n} 出席 ${t.present ?? 0}／${t.calls} 次${t.pending ? `（待確認 ${t.pending}）` : ""}`,
+      `${n}: present ${t.present ?? 0} of ${t.calls}${t.pending ? ` (${t.pending} awaiting confirmation)` : ""}`);
+  }).join(L("；", "; "));
+  box.innerHTML = open + (totals ? `<p class="muted small">${L("點名紀錄：", "Attendance: ")}${totals}</p>` : "");
 }
 
 function showGuest() {
@@ -203,7 +216,7 @@ function showGuest() {
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/"; };
 
 async function savePrefs(course, list) {
-  try { await api("/lab/prefs", { course: course.slug, topics: list }); toast("已儲存志願"); } catch (e) { toast(e.message, true); }
+  try { await api("/lab/prefs", { course: course.slug, topics: list }); toast(L("已儲存志願", "Preferences saved")); } catch (e) { toast(e.message, true); }
   load();
 }
 
@@ -231,19 +244,21 @@ document.addEventListener("click", async (ev) => {
   const cancel = ev.target.closest("[data-cancel]");
   if (pick) {
     const course = state.courses.find((c) => c.slug === pick.dataset.course);
-    const t = course.topics.find((x) => x.id === pick.dataset.pick);
-    const msg = course.mine
-      ? `要把 ${course.mine.id} ${course.mine.title} 換成 ${t.id} ${t.title} 嗎？原題名額會釋出，不一定能換回來。`
-      : `確定登記 ${t.id} ${t.title}？\n你的參數：${t.preview}`;
+    const t = tt(course.topics.find((x) => x.id === pick.dataset.pick));
+    const m = course.mine && tt(course.mine);
+    const msg = m
+      ? L(`要把 ${m.id} ${m.title} 換成 ${t.id} ${t.title} 嗎？原題名額會釋出，不一定能換回來。`, `Switch from ${m.id} ${m.title} to ${t.id} ${t.title}? Your old seat is released and you may not get it back.`)
+      : L(`確定登記 ${t.id} ${t.title}？\n你的參數：${t.preview}`, `Register for ${t.id} ${t.title}?\nYour parameter: ${t.preview}`);
     if (!confirm(msg)) return;
     pick.disabled = true;
-    try { await api("/lab/select", { course: course.slug, topic: t.id }); toast(`已登記 ${t.id} ${t.title}`); }
+    try { await api("/lab/select", { course: course.slug, topic: t.id }); toast(L(`已登記 ${t.id} ${t.title}`, `Registered for ${t.id} ${t.title}`)); }
     catch (e) { toast(e.message, true); }
     load();
   } else if (cancel) {
     const course = state.courses.find((c) => c.slug === cancel.dataset.cancel);
-    if (!confirm(`確定取消 ${course.mine.id} ${course.mine.title} 的登記？名額會釋出給其他同學。`)) return;
-    try { await api("/lab/cancel", { course: course.slug }); toast("已取消登記"); } catch (e) { toast(e.message, true); }
+    const m = tt(course.mine);
+    if (!confirm(L(`確定取消 ${m.id} ${m.title} 的登記？名額會釋出給其他同學。`, `Cancel your registration for ${m.id} ${m.title}? The seat will be released to other students.`))) return;
+    try { await api("/lab/cancel", { course: course.slug }); toast(L("已取消登記", "Registration cancelled")); } catch (e) { toast(e.message, true); }
     load();
   }
 });

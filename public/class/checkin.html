@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
 <link rel="stylesheet" href="/class/class.css">
+<script src="/class/i18n.js"></script>
 <style>
 .codein { font-family: var(--font-mono); font-size: 40px; letter-spacing: .3em; text-align: center; width: 100%; padding: 10px 8px 10px calc(8px + .3em); border: 2px solid var(--brand-800); border-radius: 2px; color: var(--brand-800); }
 .result { text-align: center; padding: 24px 16px; }
@@ -20,35 +21,40 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="mark" href="/class/">熱聲實驗室 · 課堂系統</a>
+  <a class="mark" href="/class/"><span class="l-zh">熱聲實驗室 · 課堂系統</span><span class="l-en">Thermoacoustic Lab · Class Portal</span></a>
   <div class="who" id="who"></div>
 </div></header>
 
 <main class="wrap">
   <div id="inapp" class="note warn hidden">
-    你正在 LINE（或其他 App）內建的瀏覽器裡，Google 不允許在這裡登入。<br>
-    請點右上角「⋯」選「用預設瀏覽器開啟」，或直接用手機相機掃螢幕上的 QR。
+    <span class="l-zh">你正在 LINE（或其他 App）內建的瀏覽器裡，Google 不允許在這裡登入。<br>
+    請點右上角「⋯」選「用預設瀏覽器開啟」，或直接用手機相機掃螢幕上的 QR。</span>
+    <span class="l-en">You are in the built-in browser of LINE (or another app), where Google does not allow sign-in.<br>
+    Tap "⋯" at the top right and choose "Open in default browser", or scan the QR on the screen with your phone camera.</span>
   </div>
 
   <section id="guest" class="hidden">
-    <h1>課堂簽到</h1>
-    <p>第一次使用要先用學校 Google 帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b> 登入，之後這支手機會記住你，掃碼就能簽到。</p>
-    <p><button class="btn lg" id="login">使用學校 Google 帳號登入</button></p>
-    <p class="muted small">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
-    <p class="muted small">登入回來後，現場碼可能已經換了，請輸入螢幕上目前的 4 位數。<a href="/class/privacy">隱私權政策</a></p>
+    <h1><span class="l-zh">課堂簽到</span><span class="l-en">Class Check-in</span></h1>
+    <p class="l-zh">第一次使用要先用學校 Google 帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b> 登入，之後這支手機會記住你，掃碼就能簽到。</p>
+    <p class="l-en">The first time, sign in with your school Google account <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b>. After that this phone remembers you, and scanning the code is enough to check in.</p>
+    <p><button class="btn lg" id="login"><span class="l-zh">使用學校 Google 帳號登入</span><span class="l-en">Sign in with school Google account</span></button></p>
+    <p class="muted small l-zh">Google 選帳號的畫面裡沒有學校帳號？先在瀏覽器加進去：Chrome 點右上角的頭像 →「新增」，用 <b>t學號@ntut.org.tw</b> 登入 Google，再回到這頁按登入。</p>
+    <p class="muted small l-en">School account missing from Google's account chooser? Add it to the browser first: in Chrome, tap your profile picture at the top right → "Add", sign in to Google with <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b>, then come back and sign in here.</p>
+    <p class="muted small"><span class="l-zh">登入回來後，現場碼可能已經換了，請輸入螢幕上目前的 4 位數。</span><span class="l-en">After signing in, the code may have changed; enter the 4 digits currently on the screen.</span> <a href="/class/privacy"><span class="l-zh">隱私權政策</span><span class="l-en">Privacy policy</span></a></p>
   </section>
 
   <section id="app" class="hidden">
-    <h1>課堂簽到</h1>
+    <h1><span class="l-zh">課堂簽到</span><span class="l-en">Class Check-in</span></h1>
     <p class="sub" id="hello"></p>
     <div id="result" class="card result hidden"></div>
     <form id="form" class="card">
-      <label for="code" class="muted small">螢幕上的 4 位數現場碼（每 15 秒更換）</label>
+      <label for="code" class="muted small"><span class="l-zh">螢幕上的 4 位數現場碼（每 15 秒更換）</span><span class="l-en">4-digit code on the screen (changes every 15 seconds)</span></label>
       <input id="code" class="codein" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required>
-      <p style="margin:12px 0 0"><button class="btn lg" id="go" type="submit">簽到</button></p>
-      <p class="muted small" style="margin:10px 0 0">按下後瀏覽器會詢問位置權限，請選「允許」。位置用來計算你和教室的距離，並保存作為點名查證（點名列入期末總成績加分），兩年後刪除（<a href="/class/privacy">隱私權政策</a>）。老師投影的地圖只顯示教室附近的位置，不常駐標示姓名，老師指到某個點時才顯示是誰。</p>
+      <p style="margin:12px 0 0"><button class="btn lg" id="go" type="submit"><span class="l-zh">簽到</span><span class="l-en">Check in</span></button></p>
+      <p class="muted small l-zh" style="margin:10px 0 0">按下後瀏覽器會詢問位置權限，請選「允許」。位置用來計算你和教室的距離，並保存作為點名查證（點名列入期末總成績加分），兩年後刪除（<a href="/class/privacy">隱私權政策</a>）。老師投影的地圖只顯示教室附近的位置，不常駐標示姓名，老師指到某個點時才顯示是誰。</p>
+      <p class="muted small l-en" style="margin:10px 0 0">Your browser will ask for location permission; choose "Allow". Your location is used to compute your distance from the classroom and is kept as roll-call evidence (attendance counts toward bonus points on the final grade), then deleted after two years (<a href="/class/privacy">privacy policy</a>). The map on the projector shows only positions near the classroom without names; a name appears only when the instructor points at a dot.</p>
     </form>
-    <p class="small"><a href="/class/">回課堂系統首頁</a></p>
+    <p class="small"><a href="/class/"><span class="l-zh">回課堂系統首頁</span><span class="l-en">Back to the class portal</span></a></p>
   </section>
 </main>
 
@@ -71,7 +77,7 @@ async function api(path, body) {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤，請再試一次。"), { status: res.status, code: data.error });
+  if (!res.ok) throw Object.assign(new Error(trMsg(data.message) || L("發生錯誤，請再試一次。", "Something went wrong. Please try again.")), { status: res.status, code: data.error });
   return data;
 }
 
@@ -91,6 +97,10 @@ function locate() {
   });
 }
 
+// 簽到回應的課名是中文
+const cn = (name) => L(name, { "動力學": "Dynamics", "熱力學": "Thermodynamics" }[name] ?? name);
+const label = (txt) => { $("#go").textContent = txt; };
+
 function show(kind, html) {
   const r = $("#result");
   r.className = `card result ${kind}`;
@@ -99,9 +109,9 @@ function show(kind, html) {
 
 async function submit(code) {
   $("#go").disabled = true;
-  $("#go").textContent = "定位中…";
+  label(L("定位中…", "Locating…"));
   const pos = await locate();
-  $("#go").textContent = "送出中…";
+  label(L("送出中…", "Sending…"));
   try {
     const r = await api("/attend/checkin", { code, ...pos });
     if (r.test) {
@@ -110,28 +120,30 @@ async function submit(code) {
       show(r.status === "present" ? "ok" : "wait", `<div class="muted small">試簽 · ${esc(r.course)}</div>
         <div class="big">${r.status === "present" ? "學生會是：已簽到" : "學生會是：待老師確認"}</div><div class="small">${where}。現場碼正確。</div>`);
     } else if (r.status === "present") {
-      show("ok", `<div class="muted small">${esc(r.course)}${r.room ? ` · ${esc(r.room)}` : ""}</div><div class="big">已簽到</div>
-        <div class="muted small">${r.already ? "你這堂課已經簽到過了。" : r.distance != null ? `距離教室約 ${r.distance} m。` : ""}</div>`);
+      show("ok", `<div class="muted small">${esc(cn(r.course))}${r.room ? ` · ${esc(r.room)}` : ""}</div><div class="big">${L("已簽到", "Checked in")}</div>
+        <div class="muted small">${r.already ? L("你這堂課已經簽到過了。", "You have already checked in for this class.") : r.distance != null ? L(`距離教室約 ${r.distance} m。`, `About ${r.distance} m from the classroom.`) : ""}</div>`);
       $("#form").classList.add("hidden");
     } else {
-      const why = r.reason === "far" ? `定位顯示你距離教室約 ${r.distance} m（精度 ±${r.accuracy ?? "?"} m）` : "沒有取得你的位置";
-      show("wait", `<div class="muted small">${esc(r.course)}</div><div class="big">待老師確認</div>
-        <div class="small">${why}。現場碼正確，已記錄；請舉手讓老師確認，或打開定位後再按一次簽到。</div>`);
+      const why = r.reason === "far"
+        ? L(`定位顯示你距離教室約 ${r.distance} m（精度 ±${r.accuracy ?? "?"} m）`, `Your location shows you about ${r.distance} m from the classroom (accuracy ±${r.accuracy ?? "?"} m)`)
+        : L("沒有取得你的位置", "Your location could not be obtained");
+      show("wait", `<div class="muted small">${esc(cn(r.course))}</div><div class="big">${L("待老師確認", "Awaiting confirmation")}</div>
+        <div class="small">${why}${L("。現場碼正確，已記錄；請舉手讓老師確認，或打開定位後再按一次簽到。", ". The code was correct and has been recorded. Raise your hand so the instructor can confirm, or turn on location and press Check in again.")}</div>`);
     }
   } catch (e) {
     if (e.status === 401) return location.reload();
-    show("wait", `<div class="big" style="font-size:22px">沒有簽到成功</div><div class="small">${esc(e.message)}</div>`);
+    show("wait", `<div class="big" style="font-size:22px">${L("沒有簽到成功", "Check-in failed")}</div><div class="small">${esc(e.message)}</div>`);
     $("#code").value = "";
     $("#code").focus();
   }
   $("#go").disabled = false;
-  $("#go").textContent = "簽到";
+  label(L("簽到", "Check in"));
 }
 
 $("#form").onsubmit = (ev) => {
   ev.preventDefault();
   const code = $("#code").value.replace(/\D/g, "");
-  if (code.length !== 4) return toast("請輸入 4 位數現場碼", true);
+  if (code.length !== 4) return toast(L("請輸入 4 位數現場碼", "Enter the 4-digit code"), true);
   submit(code);
 };
 $("#code").addEventListener("input", () => { $("#code").value = $("#code").value.replace(/\D/g, "").slice(0, 4); });
@@ -149,7 +161,7 @@ $("#login").onclick = () => { location.href = `/api/class/auth/login?next=${enco
     $("#hello").innerHTML = "老師試簽：走一次學生的簽到流程，檢查現場碼與距離，<b>不會寫入出席紀錄</b>。";
   } else {
     $("#who").innerHTML = `${esc(me.name)} ${esc(me.sid)}`;
-    $("#hello").textContent = `${me.name}，你好。`;
+    $("#hello").textContent = L(`${me.name}，你好。`, `Hello, ${me.name}.`);
   }
   $("#app").classList.remove("hidden");
   // 掃 QR 進來的直接送出；手動打開的等輸入

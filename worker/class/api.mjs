@@ -264,11 +264,12 @@ async function me(env, user) {
       prefs: r.prefs ? JSON.parse(r.prefs) : [],
       maxPrefs: MAX_PREFS,
       order: order ? { rank: order.find((o) => o.sid === r.sid)?.rank, total: order.length } : null,
-      mine: mine ? { id: mine.id, title: mine.title, gear: mine.gear, param: paramFor(mine, r.sid) } : null,
+      mine: mine ? { id: mine.id, title: mine.title, gear: mine.gear, en: { title: mine.en.title, gear: mine.en.gear }, param: paramFor(mine, r.sid) } : null,
       topics: topicList(r.course).map((t) => ({
         id: t.id, title: t.title, gear: t.gear, group: t.group,
         taken: taken[t.id] ?? 0, capacity: CAPACITY,
         preview: paramFor(t, r.sid).text,
+        en: { title: t.en.title, gear: t.en.gear, group: t.en.group, preview: paramFor(t, r.sid).textEn },
       })),
     });
   }
