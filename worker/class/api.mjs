@@ -34,8 +34,8 @@ function decodeJwtPayload(jwt) {
 const teachers = (env) =>
   (env.TEACHER_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
-// 學校 Google 帳號可能是 學號@ntut.edu.tw、學號@mail.ntut.edu.tw，
-// 或計網中心手冊寫的 t學號@ntut.org.tw（舊 Google-Mail），都對應同一個學號。
+// 學校的 Google 帳號是 學號@mail.ntut.edu.tw 或計網中心手冊寫的 t學號@ntut.org.tw（舊 Google-Mail），
+// 都對應同一個學號。學號@ntut.edu.tw 是學校自己的郵件伺服器、不是 Google 帳號，留著接受無妨，畫面上不列。
 const studentId = (email) => {
   const m = /^t?(\d{9})@(?:(?:mail\.)?ntut\.edu\.tw|ntut\.org\.tw)$/.exec(email);
   return m ? m[1] : null;
