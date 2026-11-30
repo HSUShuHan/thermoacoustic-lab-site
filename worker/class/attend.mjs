@@ -113,12 +113,12 @@ async function live(env, url) {
       WHERE r.course = ? AND r.status = 'active' ORDER BY r.sid`,
   ).bind(rc.id, rc.course).all();
   const by = (s) => results.filter((r) => r.status === s);
-  // 地圖：教室附近的點（不帶姓名），範圍外只給人數
+  // 地圖：教室附近的點（滑鼠指到才顯示是誰），範圍外只給人數
   const located = rc.lat !== null;
   const near = located ? Math.max(rc.radius_m * MAP_FACTOR, MAP_MIN_M) : 0;
   const withPos = results.filter((r) => r.lat !== null && r.lat !== undefined);
   const points = located
-    ? withPos.filter((r) => distanceM(r.lat, r.lng, rc.lat, rc.lng) <= near).map((r) => ({ lat: r.lat, lng: r.lng, status: r.status, acc: r.accuracy_m }))
+    ? withPos.filter((r) => distanceM(r.lat, r.lng, rc.lat, rc.lng) <= near).map((r) => ({ lat: r.lat, lng: r.lng, status: r.status, acc: r.accuracy_m, sid: r.sid, name: r.name, klass: r.klass, dist: r.distance_m }))
     : [];
   const strip = ({ lat, lng, ...r }) => r;
   return json({

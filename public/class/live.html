@@ -50,6 +50,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw 2v
 #map { position: absolute; inset: 0; }
 .right.mapbig .map-wrap { flex: 1; height: auto; }
 .right.mapbig .roster, .right.mapbig .legend { display: none; }
+#map .who-tip { font: inherit; font-size: clamp(14px, 2vh, 20px); padding: 6px 10px; border-radius: 2px; }
 #map .leaflet-control-layers { font: inherit; font-size: clamp(13px, 1.7vh, 18px); border-radius: 2px; }
 #map .leaflet-control-layers-toggle { width: 44px; height: 44px; }
 #map .leaflet-control-layers-expanded { padding: 6px 12px; }
@@ -381,7 +382,7 @@ function renderRoster(d) {
     + (others.length ? head(mine.length ? "其他系級" : "修課學生", others) + others.map((r) => cell(r, true)).join("") : "");
 }
 
-let map = null, roomLayer = null, pointLayer = null, mapKey = null, roomBounds = null;
+let map = null, roomLayer = null, pointLayer = null, mapKey = null, roomBounds = null, hoverSid = null;
 // 視野＝教室範圍圓再大一點；版面改變（全螢幕、換解析度）時重新對齊
 function fitRoom() {
   if (!map || !roomBounds) return;
@@ -431,8 +432,15 @@ function renderMap(d) {
     fitRoom();
   }
   pointLayer.clearLayers();
+  // 指到點才顯示系級、學號、姓名；每次輪詢重畫後，把正指著的那個再打開
   for (const p of d.points) {
-    L.circleMarker([p.lat, p.lng], { radius: 7, weight: 2, color: "#fff", fillColor: p.status === "present" ? "#1e3a5f" : "#dc2626", fillOpacity: 0.9 }).addTo(pointLayer);
+    const m = L.circleMarker([p.lat, p.lng], { radius: 7, weight: 2, color: "#fff", fillColor: p.status === "present" ? "#1e3a5f" : "#dc2626", fillOpacity: 0.9 })
+      .bindTooltip(`${esc(p.klass ?? "")} ${esc(p.sid)} <b>${esc(p.name)}</b>${p.dist != null ? `<br><span class="muted">${p.dist} m · ±${p.acc ?? "?"} m</span>` : ""}`,
+        { direction: "top", offset: [0, -8], className: "who-tip" })
+      .on("mouseover click", () => { hoverSid = p.sid; m.openTooltip(); })
+      .on("mouseout", () => { if (hoverSid === p.sid) hoverSid = null; })
+      .addTo(pointLayer);
+    if (p.sid === hoverSid) m.openTooltip();
   }
   if (d.testPoint) {
     L.circleMarker([d.testPoint.lat, d.testPoint.lng], { radius: 9, weight: 3, color: "#dc2626", fillColor: "#fff", fillOpacity: 1 })
