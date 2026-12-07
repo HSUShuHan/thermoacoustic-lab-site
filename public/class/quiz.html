@@ -134,6 +134,15 @@ function showGuest() {
 
 // 理由欄：一句話說明為什麼選這個答案（不計分）。還沒存的草稿放在 drafts，畫面重繪時不會不見
 const drafts = new Map();
+// 理由欄的輸入過程：每次輸入記 [距第一次輸入的毫秒, 當下字數]，連同理由一起送出
+const typing = new Map();
+function logTyping(k, len) {
+  let t = typing.get(k);
+  if (!t) typing.set(k, (t = { t0: Date.now(), prev: 0, n: 0, max: 0, ms: 0, log: [] }));
+  const ms = Date.now() - t.t0;
+  t.n += 1; t.max = Math.max(t.max, len - t.prev); t.prev = len; t.ms = ms;
+  if (t.log.length < 600) t.log.push([ms, len]);
+}
 const dkey = (run, n) => `${run}|${n}`;
 function whyBox(r, q) {
   const text = drafts.get(dkey(r.id, q.n)) ?? q.myReason ?? "";
@@ -148,7 +157,8 @@ async function saveWhy(run, n) {
   const k = dkey(run, n);
   if (!q || q.mine === null || !drafts.has(k)) return;
   const text = drafts.get(k).trim().slice(0, 300);
-  await api("/quiz/answer", { run, n, choice: q.mine, reason: text });
+  const t = typing.get(k);
+  await api("/quiz/answer", { run, n, choice: q.mine, reason: text, typing: t ? { n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
   q.myReason = text;
   drafts.delete(k);
   sig = JSON.stringify(state.runs);
@@ -205,7 +215,7 @@ function render() {
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
-      ${r.open ? `<p class="muted small">${L("作答期間請留在這個頁面：離開頁面（切換 App 或分頁）的次數與時間會記錄下來，老師看得到。", "Stay on this page while answering: the number of times and how long you leave it (switching apps or tabs) are recorded and visible to the instructor.")}</p>` : ""}
+      ${r.open ? `<p class="muted small">${L("作答期間請留在這個頁面：離開頁面（切換 App 或分頁）的次數與時間會記錄下來，理由欄的輸入過程也會記錄。老師看得到。", "Stay on this page while answering: the number of times and how long you leave it (switching apps or tabs) are recorded, as is how you type in the reason field, and both are visible to the instructor.")}</p>` : ""}
       <div class="card">${qs}</div>
       ${r.open ? `<div class="submitbar"><button class="btn lg" data-submit="${r.id}">${T("送出答案", "Submit answers")}</button>
         <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r)}</p></div>` : ""}</section>`;
@@ -277,7 +287,11 @@ $("#app").addEventListener("click", async (ev) => {
 });
 $("#app").addEventListener("input", (ev) => {
   const t = ev.target.closest(".why");
-  if (t) drafts.set(dkey(Number(t.dataset.run), Number(t.dataset.n)), t.value);
+  if (!t) return;
+  const k = dkey(Number(t.dataset.run), Number(t.dataset.n));
+  if (!typing.has(k)) typing.set(k, { t0: Date.now(), prev: [...(t.defaultValue ?? "")].length, n: 0, max: 0, ms: 0, log: [] });
+  logTyping(k, [...t.value].length);
+  drafts.set(k, t.value);
 });
 // 理由欄只能自己打字：擋掉貼上與拖入（擋不到的：部分 Android 鍵盤的剪貼簿鍵、語音輸入）
 const noPaste = (ev) => {

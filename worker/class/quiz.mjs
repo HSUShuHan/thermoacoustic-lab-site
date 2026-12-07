@@ -30,6 +30,23 @@ function isCorrect(q, a) {
 const sig4 = (x) => Number(Number(x).toPrecision(4));
 // 題目送到前端的共同欄位（不含正解）
 const pub = (q) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit, reason: Boolean(q.reason) });
+// 理由欄輸入過程的摘要。可疑＝單次輸入一口氣增加 BULK_CHARS 個字以上，或整段理由只用很少幾次輸入就出現
+// （逐字打字、注音／拼音選字每按一鍵都算一次輸入，所以正常打字的次數會遠多於字數）。
+const BULK_CHARS = 15;
+function typingInfo(reason, raw) {
+  if (!reason || !raw) return null;
+  let t;
+  try { t = JSON.parse(raw); } catch { return null; }
+  const len = [...reason].length;
+  return { secs: Math.round((t.ms ?? 0) / 1000), n: t.n ?? 0, max: t.max ?? 0, len, flag: (t.max ?? 0) >= BULK_CHARS || (len >= BULK_CHARS && (t.n ?? 0) <= 3) };
+}
+function cleanTyping(t) {
+  if (!t || typeof t !== "object") return null;
+  const int = (v, hi) => Math.min(hi, Math.max(0, Math.round(Number(v) || 0)));
+  const log = Array.isArray(t.log) ? t.log.slice(0, 600).map((e) => [int(e?.[0], 36e5), int(e?.[1], 2000)]) : [];
+  return JSON.stringify({ n: int(t.n, 1e5), max: int(t.max, 2000), ms: int(t.ms, 36e5), log });
+}
+
 // 投影頁的理由不照學號順序排，避免從順序猜出是誰
 const mix = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
@@ -219,10 +236,12 @@ async function answer(env, user, body) {
   }
   // 理由：有給才更新（沒給就保留原本的）
   const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : null;
+  const typing = reason === null ? null : cleanTyping(body?.typing);
   await env.CLASS_DB.prepare(
-    `INSERT INTO quiz_answers (run, sid, n, choice, num, at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(run, sid, n) DO UPDATE SET choice = excluded.choice, num = excluded.num, at = excluded.at, reason = COALESCE(excluded.reason, quiz_answers.reason)`,
-  ).bind(run.id, user.sid, Number(body.n), choice, num, Date.now(), reason).run();
+    `INSERT INTO quiz_answers (run, sid, n, choice, num, at, reason, typing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(run, sid, n) DO UPDATE SET choice = excluded.choice, num = excluded.num, at = excluded.at,
+         reason = COALESCE(excluded.reason, quiz_answers.reason), typing = COALESCE(excluded.typing, quiz_answers.typing)`,
+  ).bind(run.id, user.sid, Number(body.n), choice, num, Date.now(), reason, typing).run();
   return json({ ok: true });
 }
 
@@ -251,15 +270,19 @@ async function away(env, user, body) {
 async function reasonsCsv(env, url) {
   const course = url.searchParams.get("course");
   const { results } = await env.CLASS_DB.prepare(
-    `SELECT q.opened_at, s.title, a.n, a.sid, r.name, a.choice, x.answer, x.options, a.reason
+    `SELECT q.opened_at, s.title, a.n, a.sid, r.name, a.choice, x.answer, x.options, a.reason, a.typing
        FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_sets s ON s.id = q.set_id
        JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
       WHERE q.course = ? AND x.reason = 1 ORDER BY q.id, a.n, a.choice, a.sid`,
   ).bind(course).all();
   const esc = (v) => (/[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
   const day = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
-  const lines = [["時間", "題組", "題號", "學號", "姓名", "選項", "對錯", "理由"].join(",")];
-  for (const r of results) lines.push([day(r.opened_at), r.title, r.n, r.sid, r.name, "ABCDE"[r.choice] ?? "", r.choice === r.answer ? "對" : "錯", r.reason ?? ""].map(esc).join(","));
+  const lines = [["時間", "題組", "題號", "學號", "姓名", "選項", "對錯", "理由", "字數", "輸入秒數", "輸入次數", "單次最多輸入字數", "疑似一次貼入"].join(",")];
+  for (const r of results) {
+    const t = typingInfo(r.reason, r.typing);
+    lines.push([day(r.opened_at), r.title, r.n, r.sid, r.name, "ABCDE"[r.choice] ?? "", r.choice === r.answer ? "對" : "錯", r.reason ?? "",
+      t?.len ?? "", t?.secs ?? "", t?.n ?? "", t?.max ?? "", t ? (t.flag ? "是" : "") : ""].map(esc).join(","));
+  }
   return new Response("\ufeff" + lines.join("\r\n"), {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="quiz-reasons-${course}.csv"` },
   });
@@ -274,7 +297,15 @@ async function awayReport(env, url) {
        LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
       WHERE q.course = ? ORDER BY q.id DESC, a.away_ms DESC, a.leaves DESC LIMIT 400`,
   ).bind(url.searchParams.get("course")).all();
-  return json({ away: results });
+  // 理由欄疑似一次貼入（或語音輸入）的紀錄
+  const { results: ty } = await env.CLASS_DB.prepare(
+    `SELECT q.opened_at, s.title, a.sid, r.name, a.reason, a.typing
+       FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_sets s ON s.id = q.set_id
+       LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
+      WHERE q.course = ? AND a.typing IS NOT NULL AND a.reason <> '' ORDER BY q.id DESC, a.sid LIMIT 600`,
+  ).bind(url.searchParams.get("course")).all();
+  const bulk = ty.map((r) => ({ opened_at: r.opened_at, title: r.title, sid: r.sid, name: r.name, reason: r.reason, ...typingInfo(r.reason, r.typing) })).filter((r) => r.flag).slice(0, 100);
+  return json({ away: results, bulk });
 }
 
 // ---------- 路由 ----------

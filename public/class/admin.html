@@ -198,13 +198,22 @@ let att = null;
 async function loadAttend() {
   try {
     const [h, c, k, l, w] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms"), api("/admin/links"), api(`/quiz/away?course=${course}`).catch(() => ({ away: [] }))]);
-    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l, away: w.away };
+    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l, away: w.away, bulk: w.bulk };
   } catch (e) {
     if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
     return toast(e.message, true);
   }
   $("#app").classList.remove("hidden");
   renderAttend();
+}
+
+function bulkTable(rows) {
+  if (!rows.length) return '<p class="muted">沒有可疑紀錄。</p>';
+  const when = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("-", "/").replace("T", " ");
+  return `<div class="scroll"><table><thead><tr><th>時間</th><th>題組</th><th>學號</th><th>姓名</th><th>理由</th><th>字數</th><th>輸入秒數</th><th>輸入次數</th><th>單次最多</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td class="num small">${when(r.opened_at)}</td><td class="small">${esc(r.title)}</td><td class="num">${esc(r.sid)}</td><td style="white-space:nowrap">${esc(r.name ?? "")}</td>
+      <td class="small">${esc(r.reason)}</td><td class="num">${r.len}</td><td class="num">${r.secs}</td><td class="num">${r.n}</td><td class="num">${r.max}</td></tr>`).join("")}
+  </tbody></table></div>`;
 }
 
 // 離開頁面紀錄：依每次作答分組，離開最久的排前面
@@ -272,6 +281,9 @@ function renderAttend() {
     <h3>作答中離開頁面</h3>
     <p class="muted small">學生作答期間切到別的 App 或分頁、鎖螢幕時會記錄次數與時間。<b>只是參考</b>：切去按計算機、跳出通知也會被記到；截圖本身偵測不到。學生的作答頁有告知這項紀錄。</p>
     ${awayTable(d.away ?? [])}
+    <h3>理由欄疑似一次貼入</h3>
+    <p class="muted small">理由欄禁止貼上，並記錄每次輸入的時間與字數。這裡列出「單次輸入一口氣多出 15 個字以上」或「整段只用 3 次以內輸入」的理由，通常是鍵盤的剪貼簿鍵或語音輸入。<b>只是參考</b>；逐字輸入的完整數字在理由 CSV。</p>
+    ${bulkTable(d.bulk ?? [])}
 
     <h2>教室座標</h2>
     <p class="muted small">用手機在教室裡（最好站在教室中央）按「以目前位置設為這間教室」，每間教室設一次即可。學生距離在「半徑＋定位精度（最多 100 m）」內算出席，超出則列為待確認。學生座標保存兩年作為點名查證，到期自動刪除。</p>
