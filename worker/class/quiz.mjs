@@ -5,7 +5,12 @@
 // 題型：mc 選擇題；num 數字填答（例題推導挖空），與標準答案的相對誤差在 tol 內算對。
 import { fail, json, log } from "./util.mjs";
 
-const RUN_MINUTES = 30; // 忘了按結束時，開啟後 30 分鐘自動截止
+const DEFAULT_MINUTES = 5; // 預設作答時間；投影頁可用拉桿或輸入框指定（0.5～60 分鐘），時間到自動截止
+const MAX_MINUTES = 60;
+const runMs = (v) => {
+  const m = Number(v);
+  return (Number.isFinite(m) && m > 0 ? Math.min(MAX_MINUTES, Math.max(0.5, m)) : DEFAULT_MINUTES) * 60e3;
+};
 const LIVE_WINDOW = 6 * 3600e3; // 投影頁／學生頁接回 6 小時內最近一次作答
 
 const isOpen = (run, now = Date.now()) => run.opened_at <= now && now < run.closes_at;
@@ -60,8 +65,8 @@ async function open(env, user, body) {
   await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, set.course, now).run();
   const res = await env.CLASS_DB.prepare(
     "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by) VALUES (?, ?, ?, ?, ?)",
-  ).bind(set.course, set.id, now, now + RUN_MINUTES * 60e3, user.email).run();
-  await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}` });
+  ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email).run();
+  await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}（${runMs(body?.minutes) / 60e3} 分鐘）` });
   return json({ id: res.meta.last_row_id });
 }
 
@@ -109,7 +114,7 @@ async function setState(env, user, body, what) {
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const now = Date.now();
   if (what === "close") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?) WHERE id = ?").bind(now, run.id).run();
-  if (what === "reopen") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + RUN_MINUTES * 60e3, run.id).run();
+  if (what === "reopen") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + runMs(body?.minutes), run.id).run();
   if (what === "reveal") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?), revealed = 1 WHERE id = ?").bind(now, run.id).run();
   await log(env, user.email, `quiz-${what}`, { course: run.course, detail: `#${run.id} ${run.title}` });
   return json({ ok: true });

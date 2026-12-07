@@ -98,7 +98,16 @@ async function api(path, body) {
   return data;
 }
 
-let state = null, sig = "";
+let state = null, sig = "", offset = 0; // offset：伺服器時間 − 本機時間
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// 每秒更新剩餘時間；歸零時立刻向伺服器確認狀態
+setInterval(() => {
+  document.querySelectorAll(".left[data-closes]").forEach((el) => {
+    const left = Number(el.dataset.closes) - (Date.now() + offset);
+    el.textContent = mmss(left);
+    if (left <= 0 && !el.dataset.done) { el.dataset.done = "1"; load(); }
+  });
+}, 1000);
 // 中英並列：L 產生兩段（CSS 讓英文接在下一行）；T 給標籤這類短字，一行並列
 const L = (zh, en) => `<span class="l-zh">${zh}</span><span class="l-en">${en}</span>`;
 const T = (zh, en) => `${zh} ${en}`;
@@ -143,7 +152,8 @@ function render() {
   }
   $("#app").innerHTML = runs.map((r) => {
     const status = r.open
-      ? `<div class="note ok">${L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")}</div>`
+      ? `<div class="note ok">${L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")}
+          <div style="margin-top:6px;font-weight:600">${T("剩餘時間", "Time left")} <span class="left" data-closes="${r.closesAt}" style="font-family:var(--font-mono);font-size:1.25em">${mmss(r.closesAt - (Date.now() + offset))}</span></div></div>`
       : r.revealed
         ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div></div>`
         : `<div class="note">${L("作答已結束，等老師公布答案。", "Answering has ended. Wait for the instructor to reveal the answers.")}</div>`;
@@ -172,6 +182,7 @@ async function load() {
     if (e.status === 401) { showGuest(); return false; }
     return true;
   }
+  offset = d.now - Date.now();
   const s = JSON.stringify(d.runs);
   if (s !== sig) { sig = s; state = d; render(); }
   return true;
