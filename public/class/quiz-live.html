@@ -8,6 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
 <link rel="stylesheet" href="/class/class.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
 <script src="/class/vendor/qrcode-generator-1.4.4.js"></script>
 <style>
 /* 投影用：字級跟著視窗放大 */
@@ -33,7 +36,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
 .qs { display: flex; flex-direction: column; gap: 2vh; min-width: 0; overflow-y: auto; }
 .qbox { border: 1px solid var(--gray-200); border-radius: 4px; padding: 1.4vh 1.4vw; }
 .qbox .stem { font-size: clamp(14px, 2.1vh, 24px); color: var(--gray-700); margin: 0 0 1vh; }
-.qbox .stem b { color: var(--brand-800); font-family: var(--font-mono); margin-right: 8px; }
+.qbox .stem b.qn { color: var(--brand-800); font-family: var(--font-mono); margin-right: 8px; }
 .row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 4.5em; align-items: center; gap: 1vw; margin: .5vh 0; font-size: clamp(13px, 1.9vh, 22px); }
 .row .o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gray-700); }
 .row .bar2 { height: clamp(14px, 2.4vh, 28px); background: var(--gray-100); border-radius: 2px; overflow: hidden; }
@@ -89,6 +92,14 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 題目與選項：$…$ 用 KaTeX 排版（與投影片同樣的 LaTeX）；**…** 顯示成粗體
+const KATEX_MACROS = { "\\vect": "\\mathbf{#1}", "\\Vol": "{\\rlap{\\kern0.07em\\rule[0.72ex]{0.5em}{0.055em}}V}" };
+const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+function tex(el) {
+  if (!window.renderMathInElement) return setTimeout(() => tex(el), 200);
+  renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], macros: { ...KATEX_MACROS }, throwOnError: false });
+}
+
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 function toast(msg, err = false) {
@@ -152,7 +163,7 @@ function renderCourses() {
 function numBlock(q) {
   const u = esc(q.unit ?? "");
   const max = Math.max(1, ...q.top.map((t) => t.k));
-  return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+  return `<div class="qbox"><p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
     ${q.value !== null ? `<div class="row ans"><span class="o">正解 ${q.value} ${u}（±${Math.round(q.tol * 100)}%）<span class="en">Correct</span></span><span></span><span></span></div>` : ""}
     ${q.top.map((t) => `<div class="row${t.ok ? " ans" : ""}"><span class="o" style="font-family:var(--font-mono)">${t.v} ${u}</span>
       <span class="bar2"><i style="width:${(100 * t.k) / max}%"></i></span><span class="k">${t.k}</span></div>`).join("")}
@@ -177,11 +188,12 @@ function render(d) {
   $("#qs").innerHTML = d.questions.map((q) => {
     if (q.kind === "num") return numBlock(q);
     const sum = q.counts.reduce((a, b) => a + b, 0);
-    return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
-      ${q.options.map((o, i) => `<div class="row${q.answer === i ? " ans" : ""}"><span class="o">${esc(o)}</span>
+    return `<div class="qbox"><p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
+      ${q.options.map((o, i) => `<div class="row${q.answer === i ? " ans" : ""}"><span class="o">${fmt(o)}</span>
         <span class="bar2"><i style="width:${sum ? (100 * q.counts[i]) / sum : 0}%"></i></span><span class="k">${q.counts[i]}</span></div>`).join("")}
       <div class="meta">${sum} 人作答${q.answer !== null ? ` · 答對 ${q.counts[q.answer]} 人（${sum ? Math.round((100 * q.counts[q.answer]) / sum) : 0}%）` : ""}<span class="en">${sum} responses${q.answer !== null ? ` · ${q.counts[q.answer]} correct` : ""}</span></div></div>`;
   }).join("");
+  tex($("#qs"));
 }
 
 async function refresh() {
@@ -234,9 +246,10 @@ async function showPreview(setId) {
   $("#answered").parentElement.classList.add("hidden");
   $("#controls").innerHTML = `<button class="btn" data-act="start" style="font-size:20px;padding:14px 28px">開始作答<span class="en">Start</span></button>`;
   $("#qs").classList.remove("hidebars");
-  $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+  $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
     ${q.kind === "num" ? `<div class="meta">數字填答，單位 ${esc(q.unit ?? "")}<span class="en">Numeric answer in ${esc(q.unit ?? "")}</span></div>`
-      : q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${esc(o)}</span></div>`).join("")}</div>`).join("");
+      : q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${fmt(o)}</span></div>`).join("")}</div>`).join("");
+  tex($("#qs"));
 }
 
 async function startSet(set) {

@@ -8,12 +8,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
 <link rel="stylesheet" href="/class/class.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
 <script src="/class/i18n.js"></script>
 <style>
 .q { border-top: 1px solid var(--gray-200); padding: 14px 0 6px; }
 .q:first-of-type { border-top: 0; }
 .q .stem { font-size: 15px; color: var(--gray-700); margin: 0 0 10px; }
-.q .stem b { color: var(--brand-800); font-family: var(--font-mono); margin-right: 6px; }
+.q .stem b.qn { color: var(--brand-800); font-family: var(--font-mono); margin-right: 6px; }
 .opt { display: block; width: 100%; text-align: left; font: inherit; font-size: 15px; padding: 11px 14px; margin: 6px 0; border: 1px solid var(--gray-300); border-radius: 2px; background: #fff; color: var(--gray-700); cursor: pointer; }
 .opt[aria-pressed="true"] { border: 2px solid var(--brand-800); background: var(--brand-50); color: var(--brand-800); font-weight: 600; padding: 10px 13px; }
 .opt:disabled { cursor: default; }
@@ -65,6 +68,14 @@ html:not(.x) body p.l-en { margin-top: -8px; }
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 題目與選項：$…$ 用 KaTeX 排版（與投影片同樣的 LaTeX）；**…** 顯示成粗體
+const KATEX_MACROS = { "\\vect": "\\mathbf{#1}", "\\Vol": "{\\rlap{\\kern0.07em\\rule[0.72ex]{0.5em}{0.055em}}V}" };
+const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+function tex(el) {
+  if (!window.renderMathInElement) return setTimeout(() => tex(el), 200);
+  renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], macros: { ...KATEX_MACROS }, throwOnError: false });
+}
+
 const COURSE_EN = { dynamics: "Dynamics", thermodynamics: "Thermodynamics" };
 
 function toast(msg, err = false) {
@@ -125,12 +136,12 @@ function render() {
         ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div></div>`
         : `<div class="note">${L("作答已結束，等老師公布答案。", "Answering has ended. Wait for the instructor to reveal the answers.")}</div>`;
     const qs = r.questions.map((q) => `<div class="q">
-      <p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+      <p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
       ${q.kind === "num" ? numBox(r, q) : q.options.map((o, i) => {
         const chosen = q.mine === i;
         const cls = q.answer === null ? "" : i === q.answer ? " right" : chosen ? " wrong" : "";
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
-        return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${esc(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
+        return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
     </div>`).join("");
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
@@ -138,6 +149,7 @@ function render() {
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
       <div class="card">${qs}</div></section>`;
   }).join("");
+  tex($("#app"));
 }
 
 async function load() {

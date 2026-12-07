@@ -4,6 +4,8 @@
 //   { "kind": "num", "stem": …, "value": 14.95, "tol": 0.02, "unit": "kJ/kg", "points": 100 },
 //   { "kind": "mc", "stem": …, "options": ["A. …", …], "answer": 0, "points": 100 } ] } ] }
 //   題組 id ＝ <course>/Ex/<key>，投影片按鈕 \quizlink{Ex}{5-7a}。
+// 題組也可直接給 "id"（網頁版觀念題用，scripts/quiz/build_web.py 產生），會取代同 id 的 CSV 版。
+// 題目與選項的數學式用 LaTeX（$…$），網頁以 KaTeX 顯示；**粗體** 會顯示成粗體。
 // 重複匯入同一檔會更新題目文字與答案，不影響已作答紀錄。
 //
 //   node scripts/class-quiz-import.mjs --course thermodynamics <Ch7_ConceptQuiz.csv | Ch5_ExampleBlanks.json> … [--remote] [--dry-run]
@@ -42,7 +44,7 @@ const sq = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const sql = [];
 let nSets = 0, nQs = 0;
 for (const f of files) {
-  const source = basename(f).replace(/\.(csv|json)$/, "");
+  let source = basename(f).replace(/\.(csv|json)$/, "");
   let set = null, pos = 0;
   const flush = () => {
     if (!set || !set.qs.length) return;
@@ -54,13 +56,16 @@ for (const f of files) {
     nSets++; nQs += set.qs.length;
   };
   if (f.endsWith(".json")) {
-    for (const s of JSON.parse(readFileSync(f, "utf8")).sets) {
+    const doc = JSON.parse(readFileSync(f, "utf8"));
+    if (doc.source) source = doc.source;
+    for (const s of doc.sets) {
       flush();
       pos++;
       for (const q of s.questions) {
         if (q.kind === "num" ? !Number.isFinite(q.value) : !(q.answer >= 0 && q.answer < (q.options ?? []).length)) throw new Error(`${source} ${s.key}「${q.stem}」答案不正確`);
       }
-      set = { id: `${course}/Ex/${s.key}`, pos, title: s.title, qs: s.questions };
+      if (s.id && !s.id.startsWith(`${course}/`)) throw new Error(`${s.id} 不屬於 ${course}`);
+      set = { id: s.id ?? `${course}/Ex/${s.key}`, pos, title: s.title, qs: s.questions };
     }
     flush();
     continue;
