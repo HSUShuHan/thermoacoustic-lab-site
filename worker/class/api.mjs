@@ -499,21 +499,20 @@ async function linkLogin(request, env, token, url) {
     await log(env, "(投影片連結)", "link-denied", { detail: "連結無效或已作廢" });
     return redirect("/class/live.html?linkerr=invalid");
   }
-  const until = slotUntil(row.course);
+  // Concept Quiz 頁的「快問快答」按鈕：?quiz=Ch5.3 → 開快問快答投影頁、選好那一組（老師再按開始作答）。
+  // 快問快答按鈕不限上課時段（PI 2026-12-07）；封面「開始點名」仍只在上課時段有效。
+  const m = /^(Ch[0-9-]+)\.(\d{1,2})$/.exec(url.searchParams.get("quiz") ?? "");
+  const set = m ? `${row.course}/${m[1]}_ConceptQuiz/${m[2].padStart(2, "0")}` : null;
+  const quiz = set && (await env.CLASS_DB.prepare("SELECT 1 FROM quiz_sets WHERE id = ?").bind(set).first());
+  const until = slotUntil(row.course) ?? (quiz ? Date.now() + CLASSROOM_HOURS * 3600e3 : null);
   if (!until) {
     await log(env, row.created_by, "link-denied", { course: row.course, detail: "非上課時段" });
     return redirect(`/class/live.html?linkerr=time&course=${row.course}`);
   }
   const c = await startSession(env, row.created_by, "classroom", request, { course: row.course, until });
   await env.CLASS_DB.prepare("UPDATE classroom_links SET uses = uses + 1, last_used_at = ? WHERE course = ?").bind(Date.now(), row.course).run();
-  await log(env, row.created_by, "login", { course: row.course, detail: `classroom（投影片連結）${(request.headers.get("user-agent") ?? "").slice(0, 80)}` });
-  // Concept Quiz 頁的「快問快答」按鈕：?quiz=Ch5.3 → 直接開快問快答投影頁並開始那一組
-  const m = /^(Ch[0-9-]+)\.(\d{1,2})$/.exec(url.searchParams.get("quiz") ?? "");
-  if (m) {
-    const set = `${row.course}/${m[1]}_ConceptQuiz/${m[2].padStart(2, "0")}`;
-    if (await env.CLASS_DB.prepare("SELECT 1 FROM quiz_sets WHERE id = ?").bind(set).first())
-      return redirect(`/class/quiz-live.html?set=${encodeURIComponent(set)}&start=1`, { "set-cookie": c });
-  }
+  await log(env, row.created_by, "login", { course: row.course, detail: `classroom（投影片${quiz ? "快問快答" : "點名"}連結）${(request.headers.get("user-agent") ?? "").slice(0, 80)}` });
+  if (quiz) return redirect(`/class/quiz-live.html?set=${encodeURIComponent(set)}`, { "set-cookie": c });
   return redirect(`/class/live.html?course=${row.course}`, { "set-cookie": c });
 }
 

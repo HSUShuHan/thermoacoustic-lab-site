@@ -110,10 +110,10 @@ function qrSvg(text) {
   return q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
 }
 
-let info = null, course = null, current = null, showBars = false, offset = 0, last = null;
+let info = null, course = null, current = null, showBars = false, offset = 0, last = null, previewing = false;
 // 投影片 Concept Quiz 頁的連結帶來的題組（?set=thermodynamics/Ch5_ConceptQuiz/03）
 let wantSet = new URLSearchParams(location.search).get("set");
-let autoStart = wantSet && new URLSearchParams(location.search).get("start") === "1";
+
 if (wantSet) {
   try { sessionStorage.setItem("live-course", wantSet.split("/")[0]); } catch {}
   history.replaceState(null, "", "/class/quiz-live");
@@ -153,6 +153,7 @@ function render(d) {
   $("#state").textContent = r.open ? `作答中 · 剩 ${mmss(left)}` : r.revealed ? "已公布答案" : "作答已結束";
   $("#qrbox").classList.toggle("hidden", !r.open);
   $("#answered").innerHTML = `${d.answered}<small> / ${d.total}</small>`;
+  $("#answered").parentElement.classList.remove("hidden");
   $("#controls").innerHTML = r.open
     ? `<button class="btn" data-act="close">結束作答</button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布" : "顯示分布"}</button>`
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案</button>`}<button class="btn outline" data-act="reopen">重新開放</button><button class="btn outline" data-act="next">換下一組</button>`;
@@ -167,6 +168,7 @@ function render(d) {
 }
 
 async function refresh() {
+  if (previewing) return;
   let d;
   try { d = current ? await api(`/quiz/live?id=${current}`) : await api(`/quiz/live?course=${course}`); } catch (e) {
     if (e.status === 401) return boot();
@@ -184,43 +186,65 @@ document.addEventListener("click", async (ev) => {
   if (chip) {
     course = chip.dataset.course;
     try { sessionStorage.setItem("live-course", course); } catch {}
-    current = null;
+    current = null; previewing = false;
     renderCourses(); await loadSets(); return refresh();
   }
   const act = ev.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
   if (act === "bars") { showBars = !showBars; return last && render(last); }
-  if (act === "next") { current = null; last = null; $("#live").classList.add("hidden"); $("#idle").classList.remove("hidden"); return loadSets(); }
+  if (act === "start") return startSet($("#set").value);
+  if (act === "next") { await loadSets(); return showPreview($("#set").value); }
   try { await api(`/quiz/${act}`, { id: current }); } catch (e) { return toast(e.message, true); }
   if (act === "close") showBars = false;
   refresh();
 });
 
-$("#start").onclick = async () => {
-  const set = $("#set").value;
+$("#start").onclick = () => startSet($("#set").value);
+// 換題組：沒有作答進行中就預覽新題組
+$("#set").onchange = () => { if (!last?.run?.open) showPreview($("#set").value); };
+
+// 開始作答前：投影題目與 QR，學生可先掃碼登入
+async function showPreview(setId) {
+  let d;
+  try { d = await api(`/quiz/preview?set=${encodeURIComponent(setId)}`); } catch (e) { return toast(e.message, true); }
+  previewing = true; current = null; last = null;
+  $("#idle").classList.add("hidden");
+  $("#live").classList.remove("hidden");
+  $("#title").textContent = d.set.title;
+  $("#state").className = "state";
+  $("#state").textContent = "尚未開始：先掃 QR 登入，老師按「開始作答」後就能作答";
+  $("#qrbox").classList.remove("hidden");
+  $("#answered").parentElement.classList.add("hidden");
+  $("#controls").innerHTML = `<button class="btn" data-act="start" style="font-size:20px;padding:14px 28px">開始作答</button>`;
+  $("#qs").classList.remove("hidebars");
+  $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+    ${q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${esc(o)}</span></div>`).join("")}</div>`).join("");
+}
+
+async function startSet(set) {
   if (!set) return;
-  try { const r = await api("/quiz/open", { set }); current = r.id; showBars = false; } catch (e) { return toast(e.message, true); }
+  try { const r = await api("/quiz/open", { set }); current = r.id; showBars = false; previewing = false; } catch (e) { return toast(e.message, true); }
+  $("#answered").parentElement.classList.remove("hidden");
   refresh();
-};
+}
 
 async function boot() {
   let me;
   try { me = await api("/me"); } catch { $("#nologin").classList.remove("hidden"); return; }
   if (me.role === "student") { location.href = "/class/quiz"; return; }
   $("#app").classList.remove("hidden");
+  const linked = wantSet;
   info = await api("/attend/courses");
   course = course ?? pickDefaultCourse();
   renderCourses();
   await loadSets();
   // 學生掃這個 QR：沒登入就直接跳 Google 登入，回來就是作答頁
   $("#qr").innerHTML = qrSvg(`${location.origin}/class/quiz?scan=1`);
-  if (autoStart) {
-    // 投影片按鈕：直接開始這一組；同一組正在作答中就沿用，不重開
-    const set = autoStart && $("#set").value;
-    autoStart = false;
+  if (linked) {
+    // 投影片按鈕：同一組正在作答中就接回；否則先預覽，老師按「開始作答」
     const d = await api(`/quiz/live?course=${course}`).catch(() => ({}));
-    if (d.run?.open && d.run.setId === set) current = d.run.id;
-    else if (set) { try { current = (await api("/quiz/open", { set })).id; } catch (e) { toast(e.message, true); } }
+    if (d.run?.open && d.run.setId === linked) current = d.run.id;
+    else return showPreview(linked);
   }
   await refresh();
 }

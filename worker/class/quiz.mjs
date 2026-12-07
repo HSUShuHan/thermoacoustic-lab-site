@@ -33,6 +33,14 @@ async function sets(env, url) {
   return json({ sets: results });
 }
 
+// 開始作答前的預覽（不含正解）
+async function preview(env, url) {
+  const set = await env.CLASS_DB.prepare("SELECT id, course, title FROM quiz_sets WHERE id = ?").bind(url.searchParams.get("set") ?? "").first();
+  if (!set) return fail(404, "no-set", "沒有這組題目。");
+  const qs = await questions(env, set.id);
+  return json({ set, questions: qs.map(({ n, stem, options, points }) => ({ n, stem, options, points })) });
+}
+
 async function open(env, user, body) {
   const set = await env.CLASS_DB.prepare("SELECT id, course, title FROM quiz_sets WHERE id = ?").bind(body?.set ?? "").first();
   if (!set) return fail(404, "no-set", "沒有這組題目。");
@@ -168,12 +176,14 @@ export async function handleQuiz(request, env, url, user, body, path) {
   if (staff && user.course) {
     // 投影片連結登入的課堂模式只能操作那一門課
     const id = body?.id ?? url.searchParams.get("id");
-    const setCourse = body?.set ? (await env.CLASS_DB.prepare("SELECT course FROM quiz_sets WHERE id = ?").bind(body.set).first())?.course : null;
+    const setId = body?.set ?? url.searchParams.get("set");
+    const setCourse = setId ? (await env.CLASS_DB.prepare("SELECT course FROM quiz_sets WHERE id = ?").bind(setId).first())?.course : null;
     const course = id ? (await getRun(env, id))?.course : setCourse ?? url.searchParams.get("course");
     if (course && course !== user.course) return fail(403, "other-course", "這台電腦是用另一門課的投影片連結登入的，只能操作那門課。");
   }
   if (staff) {
     if (path === "/quiz/sets" && method === "GET") return sets(env, url);
+    if (path === "/quiz/preview" && method === "GET") return preview(env, url);
     if (path === "/quiz/open" && method === "POST") return open(env, user, body);
     if (path === "/quiz/live" && method === "GET") return live(env, url);
     if (path === "/quiz/close" && method === "POST") return setState(env, user, body, "close");
