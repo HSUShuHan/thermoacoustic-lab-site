@@ -8,6 +8,13 @@ import { handleClassApi } from "./class/api.mjs";
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // 一律導向正式網域：Google 登入只登記了 https://thermoacoustictw.org 的 callback，
+    // 從 www 或 workers.dev 進來會得到 redirect_uri_mismatch。
+    if (url.hostname === "www.thermoacoustictw.org" || url.hostname.endsWith(".workers.dev")) {
+      url.hostname = "thermoacoustictw.org";
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 301);
+    }
     if (url.pathname === "/api/beacon" && request.method === "POST") {
       const cf = request.cf ?? {};
       const round1 = (v) => {
