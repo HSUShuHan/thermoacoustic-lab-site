@@ -29,6 +29,9 @@
 .numres { border: 2px solid; border-radius: 2px; padding: 10px 14px; font-family: var(--font-mono); font-size: 16px; }
 .numres.right { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
 .numres.wrong { border-color: var(--accent-600); background: var(--accent-50); color: var(--accent-700); }
+.submitbar { margin-top: 14px; }
+.submitbar .ok { color: var(--ok); font-weight: 600; }
+.submitbar .warn { color: var(--accent-700); }
 .score { font-family: var(--font-serif); font-size: 28px; color: var(--brand-800); font-weight: 600; }
 /* 本頁中英並列（不切換）：中文在前，英文接在下一行、字小一點 */
 html:not(.x) body .l-zh { display: inline !important; }
@@ -123,6 +126,15 @@ function numBox(r, q) {
     <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已送出", "Submitted")}：${q.mine} ${u}` : ""}</p>`;
 }
 
+// 「送出答案」：點選項時已自動儲存，這個按鈕再送一次全部答案並明確顯示已送出幾題
+const done = (r) => r.questions.filter((q) => q.mine !== null).length;
+function subMsg(r, sent = false) {
+  const n = done(r), N = r.questions.length;
+  if (sent && n === N) return `<span class="ok">✓ ${T("已送出", "Submitted")} ${n}/${N}</span>`;
+  if (sent) return `<span class="warn">${T(`已送出 ${n}/${N}，還有 ${N - n} 題未作答`, `Submitted ${n}/${N}; ${N - n} unanswered`)}</span>`;
+  return n ? `<span class="muted">${T(`已作答 ${n}/${N}（點選項會自動儲存）`, `${n}/${N} answered (saved automatically)`)}</span>` : "";
+}
+
 function render() {
   const runs = state.runs;
   if (!runs.length) {
@@ -147,7 +159,9 @@ function render() {
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
-      <div class="card">${qs}</div></section>`;
+      <div class="card">${qs}</div>
+      ${r.open ? `<div class="submitbar"><button class="btn lg" data-submit="${r.id}">${T("送出答案", "Submit answers")}</button>
+        <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r)}</p></div>` : ""}</section>`;
   }).join("");
   tex($("#app"));
 }
@@ -173,6 +187,8 @@ $("#app").addEventListener("click", async (ev) => {
     const q = state.runs.find((r) => r.id === run).questions.find((x) => x.n === n);
     q.mine = choice;
     sig = JSON.stringify(state.runs);
+    const r = state.runs.find((x) => x.id === run), el = $(`#sub-${run}`);
+    if (el) el.innerHTML = subMsg(r);
   } catch (e) { toast(e.message, true); load(); }
 });
 $("#app").addEventListener("submit", async (ev) => {
@@ -187,6 +203,25 @@ $("#app").addEventListener("submit", async (ev) => {
     sig = ""; render(); sig = JSON.stringify(state.runs);
     toast(`已送出 Submitted：${raw}`);
   } catch (e) { toast(e.message, true); }
+});
+$("#app").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-submit]");
+  if (!b) return;
+  const r = state.runs.find((x) => x.id === Number(b.dataset.submit));
+  b.disabled = true;
+  try {
+    for (const q of r.questions) {
+      if (q.kind === "num") {
+        const f = document.querySelector(`.numf[data-run="${r.id}"][data-n="${q.n}"]`);
+        const raw = f?.v.value.replace(/,/g, "").trim() ?? "";
+        if (raw !== "" && Number.isFinite(Number(raw))) { await api("/quiz/answer", { run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); }
+      } else if (q.mine !== null) await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
+    }
+    sig = JSON.stringify(state.runs);
+    $(`#sub-${r.id}`).innerHTML = subMsg(r, true);
+    toast(done(r) === r.questions.length ? "已送出 ✓ / Submitted" : "已送出，但還有題目未作答 / Some questions unanswered", done(r) !== r.questions.length);
+  } catch (e) { toast(e.message, true); }
+  b.disabled = false;
 });
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/quiz"; };
 
