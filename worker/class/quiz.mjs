@@ -63,7 +63,7 @@ async function live(env, url) {
   const now = Date.now();
   return json({
     now,
-    run: { id: run.id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed) },
+    run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed) },
     answered: who.k,
     total: total.k,
     // 公布前不送正解，避免投影畫面提前露出

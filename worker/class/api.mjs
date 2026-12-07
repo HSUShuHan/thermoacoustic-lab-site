@@ -507,12 +507,12 @@ async function linkLogin(request, env, token, url) {
   const c = await startSession(env, row.created_by, "classroom", request, { course: row.course, until });
   await env.CLASS_DB.prepare("UPDATE classroom_links SET uses = uses + 1, last_used_at = ? WHERE course = ?").bind(Date.now(), row.course).run();
   await log(env, row.created_by, "login", { course: row.course, detail: `classroom（投影片連結）${(request.headers.get("user-agent") ?? "").slice(0, 80)}` });
-  // Concept Quiz 頁的「快問快答」按鈕：?quiz=Ch5.3 → 直接開快問快答投影頁並選好那一組
+  // Concept Quiz 頁的「快問快答」按鈕：?quiz=Ch5.3 → 直接開快問快答投影頁並開始那一組
   const m = /^(Ch[0-9-]+)\.(\d{1,2})$/.exec(url.searchParams.get("quiz") ?? "");
   if (m) {
     const set = `${row.course}/${m[1]}_ConceptQuiz/${m[2].padStart(2, "0")}`;
     if (await env.CLASS_DB.prepare("SELECT 1 FROM quiz_sets WHERE id = ?").bind(set).first())
-      return redirect(`/class/quiz-live.html?set=${encodeURIComponent(set)}`, { "set-cookie": c });
+      return redirect(`/class/quiz-live.html?set=${encodeURIComponent(set)}&start=1`, { "set-cookie": c });
   }
   return redirect(`/class/live.html?course=${row.course}`, { "set-cookie": c });
 }

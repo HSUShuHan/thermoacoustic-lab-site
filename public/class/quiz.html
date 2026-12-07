@@ -33,6 +33,10 @@
   <h1><span class="l-zh">快問快答</span><span class="l-en">Class Quiz</span></h1>
 
   <section id="guest" class="hidden">
+    <div id="inapp" class="note warn hidden">
+      <span class="l-zh">你正在 LINE（或其他 App）內建的瀏覽器裡，Google 不允許在這裡登入。請點右上角「⋯」選「用預設瀏覽器開啟」，或直接用手機相機掃投影幕上的 QR。</span>
+      <span class="l-en">You are in the built-in browser of LINE (or another app), where Google does not allow sign-in. Tap "⋯" and choose "Open in default browser", or scan the QR on the screen with your phone camera.</span>
+    </div>
     <p class="l-zh">請先用學校 Google 帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b> 登入。</p>
     <p class="l-en">Sign in first with your school Google account <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b>.</p>
     <p><button class="btn lg" id="login"><span class="l-zh">使用學校 Google 帳號登入</span><span class="l-en">Sign in with school Google account</span></button></p>
@@ -68,6 +72,17 @@ async function api(path, body) {
 
 let state = null, sig = "";
 
+// 從投影畫面 QR 掃進來（?scan=1）且沒登入：直接跳 Google 登入；LINE 等內建瀏覽器擋 Google，只顯示說明
+const inApp = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+const scanned = new URLSearchParams(location.search).get("scan") === "1";
+if (scanned) history.replaceState(null, "", "/class/quiz");
+function showGuest() {
+  if (scanned && !inApp) { location.replace("/api/class/auth/login?next=/class/quiz"); return; }
+  $("#guest").classList.remove("hidden");
+  $("#inapp").classList.toggle("hidden", !inApp);
+  $("#app").classList.add("hidden");
+}
+
 function render() {
   const runs = state.runs;
   if (!runs.length) {
@@ -99,7 +114,7 @@ function render() {
 async function load() {
   let d;
   try { d = await api("/quiz/current"); } catch (e) {
-    if (e.status === 401) { $("#guest").classList.remove("hidden"); $("#app").classList.add("hidden"); return false; }
+    if (e.status === 401) { showGuest(); return false; }
     return true;
   }
   const s = JSON.stringify(d.runs);
@@ -123,7 +138,7 @@ $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class
 
 (async () => {
   let me;
-  try { me = await api("/me"); } catch { $("#guest").classList.remove("hidden"); return; }
+  try { me = await api("/me"); } catch { showGuest(); return; }
   if (me.role !== "student") { location.href = "/class/quiz-live.html"; return; }
   $("#who").textContent = `${me.name} ${me.sid}`;
   $("#app").classList.remove("hidden");

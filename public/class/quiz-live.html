@@ -113,6 +113,7 @@ function qrSvg(text) {
 let info = null, course = null, current = null, showBars = false, offset = 0, last = null;
 // 投影片 Concept Quiz 頁的連結帶來的題組（?set=thermodynamics/Ch5_ConceptQuiz/03）
 let wantSet = new URLSearchParams(location.search).get("set");
+let autoStart = wantSet && new URLSearchParams(location.search).get("start") === "1";
 if (wantSet) {
   try { sessionStorage.setItem("live-course", wantSet.split("/")[0]); } catch {}
   history.replaceState(null, "", "/class/quiz-live");
@@ -211,7 +212,16 @@ async function boot() {
   course = course ?? pickDefaultCourse();
   renderCourses();
   await loadSets();
-  $("#qr").innerHTML = qrSvg(`${location.origin}/class/quiz`);
+  // 學生掃這個 QR：沒登入就直接跳 Google 登入，回來就是作答頁
+  $("#qr").innerHTML = qrSvg(`${location.origin}/class/quiz?scan=1`);
+  if (autoStart) {
+    // 投影片按鈕：直接開始這一組；同一組正在作答中就沿用，不重開
+    const set = autoStart && $("#set").value;
+    autoStart = false;
+    const d = await api(`/quiz/live?course=${course}`).catch(() => ({}));
+    if (d.run?.open && d.run.setId === set) current = d.run.id;
+    else if (set) { try { current = (await api("/quiz/open", { set })).id; } catch (e) { toast(e.message, true); } }
+  }
   await refresh();
 }
 
