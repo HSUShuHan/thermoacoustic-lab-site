@@ -197,14 +197,28 @@ let att = null;
 
 async function loadAttend() {
   try {
-    const [h, c, k, l] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms"), api("/admin/links")]);
-    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l };
+    const [h, c, k, l, w] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms"), api("/admin/links"), api(`/quiz/away?course=${course}`).catch(() => ({ away: [] }))]);
+    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l, away: w.away };
   } catch (e) {
     if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
     return toast(e.message, true);
   }
   $("#app").classList.remove("hidden");
   renderAttend();
+}
+
+// 離開頁面紀錄：依每次作答分組，離開最久的排前面
+function awayTable(rows) {
+  if (!rows.length) return '<p class="muted">還沒有紀錄。</p>';
+  const TZ8 = 8 * 3600e3;
+  const when = (ms) => new Date(ms + TZ8).toISOString().slice(5, 16).replace("-", "/").replace("T", " ");
+  const runs = [...new Set(rows.map((r) => r.run))].slice(0, 12);
+  return `<div class="scroll"><table><thead><tr><th>時間</th><th>題組</th><th>學號</th><th>姓名</th><th>離開次數</th><th>離開時間</th><th>已答題數</th></tr></thead><tbody>
+    ${runs.map((id) => { const g = rows.filter((r) => r.run === id); return g.map((r, i) => `<tr>
+      ${i ? "" : `<td class="num small" rowspan="${g.length}">${when(r.opened_at)}</td><td class="small" rowspan="${g.length}">${esc(r.title)}<br><span class="muted">${g.length} 人</span></td>`}
+      <td class="num">${esc(r.sid)}</td><td style="white-space:nowrap">${esc(r.name ?? "")}</td><td class="num">${r.leaves}</td>
+      <td class="num">${r.away_ms ? `${Math.round(r.away_ms / 1000)} 秒` : "（未回到頁面）"}</td><td class="num">${r.answered}</td></tr>`).join(""); }).join("")}
+  </tbody></table></div>`;
 }
 
 function renderAttend() {
@@ -239,9 +253,6 @@ function renderAttend() {
     <h2>出席紀錄</h2>
     <p class="muted small">直接改下拉選單就會儲存。「待確認」是定位失敗或距離太遠但現場碼正確的同學。滑鼠停在格子上可看距離與精度。點名加分規則未定，這裡只記錄出席。
       <a href="/api/class/attend/export.csv?course=${course}">下載出席表 CSV</a> · <a href="/api/class/attend/records.csv?course=${course}">下載明細（含座標，查證用）</a></p>
-    <h2>快問快答</h2>
-    <p class="muted small">上課時在<a href="/class/quiz-live.html">快問快答投影頁</a>選題組開始作答；每位同學每次的得分可以下載：
-      <a href="/api/class/quiz/export.csv?course=${course}">下載快問快答成績 CSV</a></p>
     ${d.calls.length ? `<div class="scroll"><table>
       <thead><tr><th>學號</th><th>姓名</th>${d.calls.map((c) => `<th title="${esc(c.room_name ?? "未指定教室")} · ${esc(c.opened_by)}">${md(c.opened_at)}<br><span class="muted">${hm(c.opened_at)} · ${callPresent(c)} 人</span><br><span class="muted">${esc(c.room_name ?? "未指定教室")}</span>
         <br><button class="btn sm danger" style="padding:0 6px;font-size:11px;margin-top:2px" data-delcall="${c.id}" data-label="${md(c.opened_at)} ${hm(c.opened_at)}">刪除</button></th>`).join("")}<th>出席</th></tr></thead>
@@ -254,6 +265,13 @@ function renderAttend() {
     ${d.flags.length ? `<h3>可疑紀錄</h3><div class="scroll"><table><thead><tr><th>時間</th><th>學號</th><th>事件</th><th>內容</th></tr></thead><tbody>
       ${d.flags.map((e) => `<tr><td class="num small">${fmt(e.at)}</td><td class="num small">${e.sid ?? ""}</td><td>${esc(ACTION[e.action] ?? e.action)}</td><td class="small">${esc(e.detail ?? "")}</td></tr>`).join("")}
     </tbody></table></div>` : ""}
+
+    <h2>快問快答</h2>
+    <p class="muted small">上課時在<a href="/class/quiz-live.html">快問快答投影頁</a>選題組開始作答；每位同學每次的得分可以下載：
+      <a href="/api/class/quiz/export.csv?course=${course}">下載快問快答成績 CSV</a>（含離開頁面的合計） · <a href="/api/class/quiz/reasons.csv?course=${course}">下載學生填的理由 CSV</a></p>
+    <h3>作答中離開頁面</h3>
+    <p class="muted small">學生作答期間切到別的 App 或分頁、鎖螢幕時會記錄次數與時間。<b>只是參考</b>：切去按計算機、跳出通知也會被記到；截圖本身偵測不到。學生的作答頁有告知這項紀錄。</p>
+    ${awayTable(d.away ?? [])}
 
     <h2>教室座標</h2>
     <p class="muted small">用手機在教室裡（最好站在教室中央）按「以目前位置設為這間教室」，每間教室設一次即可。學生距離在「半徑＋定位精度（最多 100 m）」內算出席，超出則列為待確認。學生座標保存兩年作為點名查證，到期自動刪除。</p>

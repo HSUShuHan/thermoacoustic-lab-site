@@ -33,6 +33,9 @@ html, body { overflow-x: hidden; }
 .numres { border: 2px solid; border-radius: 2px; padding: 10px 14px; font-family: var(--font-mono); font-size: 16px; }
 .numres.right { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
 .numres.wrong { border-color: var(--accent-600); background: var(--accent-50); color: var(--accent-700); }
+.why { display: block; width: 100%; max-width: none; font: inherit; font-size: 15px; font-weight: 400; color: var(--gray-700); padding: 8px 10px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; resize: vertical; }
+.why:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 2px; }
+.whylabel { display: block; margin-top: 10px; font-size: 14px; color: var(--brand-800); font-weight: 600; }
 .submitbar { margin-top: 14px; }
 .submitbar .ok { color: var(--ok); font-weight: 600; }
 .submitbar .warn { color: var(--accent-700); }
@@ -129,6 +132,30 @@ function showGuest() {
   $("#app").classList.add("hidden");
 }
 
+// 理由欄：一句話說明為什麼選這個答案（不計分）。還沒存的草稿放在 drafts，畫面重繪時不會不見
+const drafts = new Map();
+const dkey = (run, n) => `${run}|${n}`;
+function whyBox(r, q) {
+  const text = drafts.get(dkey(r.id, q.n)) ?? q.myReason ?? "";
+  if (!r.open) return text ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b>${esc(text)}</p>` : "";
+  return `<label class="whylabel">${T("理由（一句話說明為什麼）", "Reason (one sentence: why?)")}
+    <textarea class="why" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea></label>
+    <p class="muted small why-st" style="margin:4px 0 0">${q.myReason ? T("理由已儲存", "Reason saved") : ""}</p>`;
+}
+// 把草稿存到伺服器（要先選了選項才有地方存）
+async function saveWhy(run, n) {
+  const q = state.runs.find((r) => r.id === run)?.questions.find((x) => x.n === n);
+  const k = dkey(run, n);
+  if (!q || q.mine === null || !drafts.has(k)) return;
+  const text = drafts.get(k).trim().slice(0, 300);
+  await api("/quiz/answer", { run, n, choice: q.mine, reason: text });
+  q.myReason = text;
+  drafts.delete(k);
+  sig = JSON.stringify(state.runs);
+  const st = document.querySelector(`.why[data-run="${run}"][data-n="${n}"]`)?.closest(".q")?.querySelector(".why-st");
+  if (st) st.textContent = text ? T("理由已儲存", "Reason saved") : "";
+}
+
 // 數字填答：公布前是輸入框，公布後顯示自己的答案與標準答案
 function numBox(r, q) {
   const u = esc(q.unit ?? "");
@@ -145,6 +172,8 @@ function numBox(r, q) {
 const done = (r) => r.questions.filter((q) => q.mine !== null).length;
 function subMsg(r, sent = false) {
   const n = done(r), N = r.questions.length;
+  const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(drafts.get(dkey(r.id, q.n)) ?? q.myReason)).length;
+  if (sent && n === N && noWhy) return `<span class="warn">✓ ${T("已送出", "Submitted")} ${n}/${N}；${T("還沒寫理由", "reason not written yet")}</span>`;
   if (sent && n === N) return `<span class="ok">✓ ${T("已送出", "Submitted")} ${n}/${N}</span>`;
   if (sent) return `<span class="warn">${T(`已送出 ${n}/${N}，還有 ${N - n} 題未作答`, `Submitted ${n}/${N}; ${N - n} unanswered`)}</span>`;
   return n ? `<span class="muted">${T(`已作答 ${n}/${N}（點選項會自動儲存）`, `${n}/${N} answered (saved automatically)`)}</span>` : "";
@@ -171,10 +200,12 @@ function render() {
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
         return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
+      ${q.reason && q.kind !== "num" ? whyBox(r, q) : ""}
     </div>`).join("");
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
+      ${r.open ? `<p class="muted small">${L("作答期間請留在這個頁面：離開頁面（切換 App 或分頁）的次數與時間會記錄下來，老師看得到。", "Stay on this page while answering: the number of times and how long you leave it (switching apps or tabs) are recorded and visible to the instructor.")}</p>` : ""}
       <div class="card">${qs}</div>
       ${r.open ? `<div class="submitbar"><button class="btn lg" data-submit="${r.id}">${T("送出答案", "Submit answers")}</button>
         <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r)}</p></div>` : ""}</section>`;
@@ -204,6 +235,7 @@ $("#app").addEventListener("click", async (ev) => {
     const q = state.runs.find((r) => r.id === run).questions.find((x) => x.n === n);
     q.mine = choice;
     sig = JSON.stringify(state.runs);
+    await saveWhy(run, n);
     const r = state.runs.find((x) => x.id === run), el = $(`#sub-${run}`);
     if (el) el.innerHTML = subMsg(r);
   } catch (e) { toast(e.message, true); load(); }
@@ -232,7 +264,10 @@ $("#app").addEventListener("click", async (ev) => {
         const f = document.querySelector(`.numf[data-run="${r.id}"][data-n="${q.n}"]`);
         const raw = f?.v.value.replace(/,/g, "").trim() ?? "";
         if (raw !== "" && Number.isFinite(Number(raw))) { await api("/quiz/answer", { run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); }
-      } else if (q.mine !== null) await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
+      } else if (q.mine !== null) {
+        await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
+        await saveWhy(r.id, q.n);
+      }
     }
     sig = JSON.stringify(state.runs);
     $(`#sub-${r.id}`).innerHTML = subMsg(r, true);
@@ -240,7 +275,33 @@ $("#app").addEventListener("click", async (ev) => {
   } catch (e) { toast(e.message, true); }
   b.disabled = false;
 });
+$("#app").addEventListener("input", (ev) => {
+  const t = ev.target.closest(".why");
+  if (t) drafts.set(dkey(Number(t.dataset.run), Number(t.dataset.n)), t.value);
+});
+// 離開理由欄時自動儲存
+$("#app").addEventListener("change", (ev) => {
+  const t = ev.target.closest(".why");
+  if (t) saveWhy(Number(t.dataset.run), Number(t.dataset.n)).catch((e) => toast(e.message, true));
+});
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/quiz"; };
+
+// 作答期間離開頁面（切到別的 App／分頁、鎖螢幕）：離開時回報一次，回來時回報離開多久
+let leftAt = null, leftRuns = [];
+const report = (body) => fetch("/api/class/quiz/away", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+document.addEventListener("visibilitychange", () => {
+  const now = Date.now() + offset;
+  if (document.hidden) {
+    leftRuns = (state?.runs ?? []).filter((r) => r.open && r.closesAt > now);
+    if (!leftRuns.length) return;
+    leftAt = now;
+    leftRuns.forEach((r) => report({ run: r.id, event: "leave" }));
+  } else if (leftAt !== null) {
+    leftRuns.forEach((r) => report({ run: r.id, event: "back", ms: Math.max(0, Math.min(now, r.closesAt) - leftAt) }));
+    leftAt = null;
+    load();
+  }
+});
 
 (async () => {
   let me;

@@ -5,6 +5,7 @@
 //   { "kind": "mc", "stem": …, "options": ["A. …", …], "answer": 0, "points": 100 } ] } ] }
 //   題組 id ＝ <course>/Ex/<key>，投影片按鈕 \quizlink{Ex}{5-7a}。
 // 題組也可直接給 "id"（網頁版觀念題用，scripts/quiz/build_web.py 產生），會取代同 id 的 CSV 版。
+// 選擇題加 "reason": true 會在選項下方多一個理由欄（學生一句話說明，不計分）。
 // 題目與選項的數學式用 LaTeX（$…$），網頁以 KaTeX 顯示；**粗體** 會顯示成粗體。
 // 重複匯入同一檔會更新題目文字與答案，不影響已作答紀錄。
 //
@@ -51,8 +52,8 @@ for (const f of files) {
     sql.push(`INSERT INTO quiz_sets (id, course, source, pos, title) VALUES (${sq(set.id)}, ${sq(course)}, ${sq(source)}, ${set.pos}, ${sq(set.title)})
   ON CONFLICT(id) DO UPDATE SET title = excluded.title, pos = excluded.pos;`);
     const nul = (v) => (v === undefined || v === null ? "NULL" : typeof v === "number" ? v : sq(v));
-    set.qs.forEach((q, i) => sql.push(`INSERT INTO quiz_questions (set_id, n, stem, options, answer, points, kind, value, tol, unit) VALUES (${sq(set.id)}, ${i + 1}, ${sq(q.stem)}, ${sq(JSON.stringify(q.options ?? []))}, ${q.answer ?? -1}, ${q.points}, ${sq(q.kind ?? "mc")}, ${nul(q.value)}, ${nul(q.tol)}, ${nul(q.unit)})
-  ON CONFLICT(set_id, n) DO UPDATE SET stem = excluded.stem, options = excluded.options, answer = excluded.answer, points = excluded.points, kind = excluded.kind, value = excluded.value, tol = excluded.tol, unit = excluded.unit;`));
+    set.qs.forEach((q, i) => sql.push(`INSERT INTO quiz_questions (set_id, n, stem, options, answer, points, kind, value, tol, unit, reason) VALUES (${sq(set.id)}, ${i + 1}, ${sq(q.stem)}, ${sq(JSON.stringify(q.options ?? []))}, ${q.answer ?? -1}, ${q.points}, ${sq(q.kind ?? "mc")}, ${nul(q.value)}, ${nul(q.tol)}, ${nul(q.unit)}, ${q.reason ? 1 : 0})
+  ON CONFLICT(set_id, n) DO UPDATE SET stem = excluded.stem, options = excluded.options, answer = excluded.answer, points = excluded.points, kind = excluded.kind, value = excluded.value, tol = excluded.tol, unit = excluded.unit, reason = excluded.reason;`));
     nSets++; nQs += set.qs.length;
   };
   if (f.endsWith(".json")) {
