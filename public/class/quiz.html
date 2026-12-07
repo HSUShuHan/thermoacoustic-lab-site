@@ -36,6 +36,11 @@ html, body { overflow-x: hidden; }
 .why { display: block; width: 100%; max-width: none; font: inherit; font-size: 15px; font-weight: 400; color: var(--gray-700); padding: 8px 10px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; resize: vertical; }
 .why:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 2px; }
 .whylabel { display: block; margin-top: 10px; font-size: 14px; color: var(--brand-800); font-weight: 600; }
+/* 手寫板 */
+.ink { display: block; width: 100%; height: 220px; margin-top: 8px; border: 2px solid var(--brand-800); border-radius: 2px; background: #fff; touch-action: none; cursor: crosshair; }
+.padbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.padbar .btn { font-size: 14px; padding: 6px 12px; }
+.padimg { display: block; max-width: 100%; max-height: 320px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; }
 .submitbar { margin-top: 14px; }
 .submitbar .ok { color: var(--ok); font-weight: 600; }
 .submitbar .warn { color: var(--accent-700); }
@@ -166,6 +171,135 @@ async function saveWhy(run, n) {
   if (st) st.textContent = text ? T("理由已儲存", "Reason saved") : "";
 }
 
+// ---------- 手寫或拍照的理由（不能打字） ----------
+// pads：每題的筆畫（座標是畫布寬高的比例，重繪或轉向時不會跑掉）與尚未存的狀態
+const pads = new Map();
+const pad = (k) => pads.get(k) ?? pads.set(k, { strokes: [], timer: null }).get(k);
+function drawBox(r, q) {
+  const k = dkey(r.id, q.n);
+  const saved = q.myImage ? `/api/class/quiz/image?run=${r.id}&n=${q.n}&v=${q.myImage}` : "";
+  if (!r.open) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
+  const photo = q.myImageKind === "photo" && !pad(k).strokes.length;
+  return `<div class="pad" data-run="${r.id}" data-n="${q.n}">
+    <span class="whylabel">${T("理由：請手寫或拍照（這題不能打字）", "Reason: handwrite or take a photo (no typing)")}</span>
+    ${photo ? `<img class="padimg" src="${saved}" alt="">` : `<canvas class="ink"></canvas>`}
+    <div class="padbar">
+      ${photo ? `<button type="button" class="btn outline" data-pad="redo">${T("改用手寫", "Write instead")}</button>`
+        : `<button type="button" class="btn outline" data-pad="undo">${T("復原", "Undo")}</button><button type="button" class="btn outline" data-pad="clear">${T("清除", "Clear")}</button>`}
+      <label class="btn outline" style="cursor:pointer">${T(photo ? "重拍" : "拍照上傳", photo ? "Retake" : "Take a photo")}<input type="file" accept="image/*" capture="environment" data-pad="photo" hidden></label>
+    </div>
+    <p class="muted small pad-st" style="margin:4px 0 0">${q.myImage ? T(q.myImageKind === "photo" ? "照片已儲存" : "手寫已儲存", "Saved") : T("用手指或觸控筆寫在框內，停筆後自動儲存", "Write in the box with your finger or a stylus; it saves automatically")}</p>
+    ${!photo && saved && !pad(k).strokes.length ? `<img class="padimg" src="${saved}" alt="" style="max-height:140px">` : ""}
+  </div>`;
+}
+function paint(cv, strokes) {
+  const ctx = cv.getContext("2d"), w = cv.width, h = cv.height;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#172b47"; ctx.lineWidth = Math.max(2, w / 220); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const s of strokes) {
+    ctx.beginPath();
+    s.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+    if (s.length === 1) ctx.lineTo(s[0][0] * w + 0.1, s[0][1] * h + 0.1);
+    ctx.stroke();
+  }
+}
+// 重繪後把畫布尺寸設好並畫回筆畫
+function setupPads() {
+  document.querySelectorAll(".pad .ink").forEach((cv) => {
+    const box = cv.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n));
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
+    paint(cv, pad(k).strokes);
+  });
+}
+function padStatus(box, zh, en, err = false) {
+  const st = box.querySelector(".pad-st");
+  if (st) { st.textContent = T(zh, en); st.style.color = err ? "var(--accent-700)" : ""; }
+}
+async function uploadImage(box, kind, data) {
+  const run = Number(box.dataset.run), n = Number(box.dataset.n);
+  const q = state.runs.find((r) => r.id === run)?.questions.find((x) => x.n === n);
+  try {
+    const r = await api("/quiz/image", { run, n, kind, data });
+    if (q) { q.myImage = r.at; q.myImageKind = r.at ? kind : null; sig = JSON.stringify(state.runs); }
+    const el = $(`#sub-${run}`);
+    if (el) el.innerHTML = subMsg(state.runs.find((x) => x.id === run));
+    return true;
+  } catch (e) { padStatus(box, "沒有存成功：" + e.message, "", true); return false; }
+}
+// 手寫：輸出成 800 px 寬的白底 PNG
+async function savePad(box) {
+  const k = dkey(Number(box.dataset.run), Number(box.dataset.n)), p = pad(k);
+  if (!p.strokes.length) { if (await uploadImage(box, "draw", null)) padStatus(box, "已清除", "Cleared"); return; }
+  const cv = box.querySelector(".ink"), out = document.createElement("canvas");
+  out.width = 800; out.height = Math.round((800 * cv.height) / cv.width);
+  paint(out, p.strokes);
+  padStatus(box, "儲存中…", "Saving…");
+  if (await uploadImage(box, "draw", out.toDataURL("image/png"))) padStatus(box, "手寫已儲存", "Saved");
+}
+const queueSave = (box) => { const p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n))); clearTimeout(p.timer); p.timer = setTimeout(() => savePad(box), 1200); };
+// 畫線
+let inking = null;
+document.addEventListener("pointerdown", (ev) => {
+  const cv = ev.target.closest?.(".ink");
+  if (!cv) return;
+  ev.preventDefault();
+  cv.setPointerCapture(ev.pointerId);
+  const box = cv.closest(".pad"), p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n)));
+  clearTimeout(p.timer);
+  const r = cv.getBoundingClientRect();
+  inking = { cv, box, p, r, s: [[(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]] };
+  p.strokes.push(inking.s);
+  paint(cv, p.strokes);
+});
+document.addEventListener("pointermove", (ev) => {
+  if (!inking || ev.target !== inking.cv) return;
+  const { r } = inking;
+  inking.s.push([Math.round(((ev.clientX - r.left) / r.width) * 1e4) / 1e4, Math.round(((ev.clientY - r.top) / r.height) * 1e4) / 1e4]);
+  paint(inking.cv, inking.p.strokes);
+});
+const endInk = () => { if (inking) { queueSave(inking.box); inking = null; } };
+document.addEventListener("pointerup", endInk);
+document.addEventListener("pointercancel", endInk);
+// 拍照：在手機端縮到長邊 1280 px 的 JPEG（順便去掉 GPS 等拍攝資訊），太大就再降品質
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    for (const [side, quality] of [[1280, 0.7], [1280, 0.5], [960, 0.5], [800, 0.4]]) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      const data = cv.toDataURL("image/jpeg", quality);
+      if (data.length < 440e3) return data;
+    }
+    return null;
+  } finally { URL.revokeObjectURL(url); }
+}
+document.addEventListener("change", async (ev) => {
+  const inp = ev.target.closest?.('[data-pad="photo"]');
+  if (!inp || !inp.files?.[0]) return;
+  const box = inp.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n));
+  padStatus(box, "照片處理中…", "Processing photo…");
+  const data = await shrinkPhoto(inp.files[0]).catch(() => null);
+  if (!data) return padStatus(box, "這張照片讀不了或太大，請重拍", "Could not read this photo; please retake", true);
+  clearTimeout(pad(k).timer); pad(k).strokes = [];
+  if (await uploadImage(box, "photo", data)) { sig = ""; render(); sig = JSON.stringify(state.runs); }
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest?.("button[data-pad]");
+  if (!b) return;
+  const box = b.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n)), p = pad(k);
+  if (b.dataset.pad === "undo") p.strokes.pop();
+  if (b.dataset.pad === "clear") p.strokes = [];
+  if (b.dataset.pad === "redo") { p.strokes = []; await uploadImage(box, "draw", null); sig = ""; render(); sig = JSON.stringify(state.runs); return; }
+  const cv = box.querySelector(".ink");
+  if (cv) paint(cv, p.strokes);
+  queueSave(box);
+});
+window.addEventListener("resize", () => setupPads());
+
 // 數字填答：公布前是輸入框，公布後顯示自己的答案與標準答案
 function numBox(r, q) {
   const u = esc(q.unit ?? "");
@@ -182,7 +316,7 @@ function numBox(r, q) {
 const done = (r) => r.questions.filter((q) => q.mine !== null).length;
 function subMsg(r, sent = false) {
   const n = done(r), N = r.questions.length;
-  const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(drafts.get(dkey(r.id, q.n)) ?? q.myReason)).length;
+  const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(q.reason === 2 ? q.myImage : drafts.get(dkey(r.id, q.n)) ?? q.myReason)).length;
   if (sent && n === N && noWhy) return `<span class="warn">✓ ${T("已送出", "Submitted")} ${n}/${N}；${T("還沒寫理由", "reason not written yet")}</span>`;
   if (sent && n === N) return `<span class="ok">✓ ${T("已送出", "Submitted")} ${n}/${N}</span>`;
   if (sent) return `<span class="warn">${T(`已送出 ${n}/${N}，還有 ${N - n} 題未作答`, `Submitted ${n}/${N}; ${N - n} unanswered`)}</span>`;
@@ -210,7 +344,7 @@ function render() {
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
         return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
-      ${q.reason && q.kind !== "num" ? whyBox(r, q) : ""}
+      ${q.reason === 2 ? drawBox(r, q) : q.reason ? whyBox(r, q) : ""}
     </div>`).join("");
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}
@@ -221,6 +355,7 @@ function render() {
         <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r)}</p></div>` : ""}</section>`;
   }).join("");
   tex($("#app"));
+  setupPads();
 }
 
 async function load() {
@@ -278,6 +413,8 @@ $("#app").addEventListener("click", async (ev) => {
         await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
         await saveWhy(r.id, q.n);
       }
+      const box = document.querySelector(`.pad[data-run="${r.id}"][data-n="${q.n}"]`), pp = pads.get(dkey(r.id, q.n));
+      if (box && pp?.strokes.length) { clearTimeout(pp.timer); await savePad(box); }
     }
     sig = JSON.stringify(state.runs);
     $(`#sub-${r.id}`).innerHTML = subMsg(r, true);

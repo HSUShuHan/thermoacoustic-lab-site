@@ -197,8 +197,8 @@ let att = null;
 
 async function loadAttend() {
   try {
-    const [h, c, k, l, w] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms"), api("/admin/links"), api(`/quiz/away?course=${course}`).catch(() => ({ away: [] }))]);
-    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l, away: w.away, bulk: w.bulk };
+    const [h, c, k, l, w, g] = await Promise.all([api(`/attend/history?course=${course}`), api("/attend/courses"), api("/admin/classrooms"), api("/admin/links"), api(`/quiz/away?course=${course}`).catch(() => ({ away: [] })), api(`/quiz/images?course=${course}`).catch(() => ({ images: [] }))]);
+    att = { ...h, rooms: c.rooms, classrooms: k.sessions, links: l, away: w.away, bulk: w.bulk, images: g.images };
   } catch (e) {
     if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
     return toast(e.message, true);
@@ -281,6 +281,11 @@ function renderAttend() {
     <h3>作答中離開頁面</h3>
     <p class="muted small">學生作答期間切到別的 App 或分頁、鎖螢幕時會記錄次數與時間。<b>只是參考</b>：切去按計算機、跳出通知也會被記到；截圖本身偵測不到。學生的作答頁有告知這項紀錄。</p>
     ${awayTable(d.away ?? [])}
+    <h3>手寫或拍照的理由</h3>
+    <p class="muted small">最近的手寫與照片（含姓名，只有老師看得到），點縮圖可開原圖。</p>
+    ${d.images?.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px">${d.images.map((g) => `<figure style="margin:0">
+      <a href="/api/class/quiz/image?img=${g.id}" target="_blank" rel="noopener"><img loading="lazy" src="/api/class/quiz/image?img=${g.id}" alt="" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff;border:1px solid var(--gray-300)"></a>
+      <figcaption class="small">${esc(g.sid)} ${esc(g.name ?? "")} · ${g.choice == null || g.choice < 0 ? "未選" : "ABCDE"[g.choice] + (g.choice === g.answer ? " ✓" : " ✗")} · ${g.kind === "photo" ? "照片" : "手寫"}<br><span class="muted">${esc(g.title)}</span></figcaption></figure>`).join("")}</div>` : '<p class="muted">還沒有。</p>'}
     <h3>理由欄疑似一次貼入</h3>
     <p class="muted small">理由欄禁止貼上，並記錄每次輸入的時間與字數。這裡列出「單次輸入一口氣多出 15 個字以上」或「整段只用 3 次以內輸入」的理由，通常是鍵盤的剪貼簿鍵或語音輸入。<b>只是參考</b>；逐字輸入的完整數字在理由 CSV。</p>
     ${bulkTable(d.bulk ?? [])}

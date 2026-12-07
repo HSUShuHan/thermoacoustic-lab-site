@@ -54,6 +54,10 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
 .whys h4.ans { color: var(--ok); }
 .whys ul { margin: 0; padding-left: 1.3em; }
 .whys li { margin: .2vh 0; overflow-wrap: anywhere; }
+.whyimgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 16vw, 260px), 1fr)); gap: 8px; margin: .5vh 0 1vh; }
+.whyimgs img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; border: 1px solid var(--gray-300); border-radius: 2px; cursor: zoom-in; }
+#zoom { position: fixed; inset: 0; background: rgba(23, 43, 71, .94); display: flex; align-items: center; justify-content: center; z-index: 9; cursor: zoom-out; }
+#zoom img { max-width: 96vw; max-height: 94vh; background: #fff; }
 .qbox .meta { font-size: clamp(12px, 1.6vh, 18px); color: var(--gray-500); }
 @media (max-width: 760px) { .live { grid-template-columns: 1fr; } }
 /* 中英並列：英文接在中文後面（區塊文字換行、按鈕同一行），字小一點 */
@@ -82,6 +86,13 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
         <input type="range" id="min-range" min="1" max="20" step="1" value="5" aria-label="作答時間（分鐘）">
         <input type="number" id="min-num" min="0.5" max="60" step="0.5" value="5" inputmode="decimal" aria-label="作答時間（分鐘）">
         分鐘<span class="en" style="display:inline;margin:0;font-size:.8em">min</span></label>
+      <label class="dur">理由欄<span class="en" style="display:inline;margin:0;font-size:.8em">Reason</span>
+        <select id="why-mode" style="max-width:none">
+          <option value="">照題目設定</option>
+          <option value="1">打字</option>
+          <option value="2">手寫或拍照（不能打字）</option>
+          <option value="0">不用</option>
+        </select></label>
       <button class="btn" id="start">開始作答<span class="en">Start</span></button>
     </div>
     <div id="idle" class="state" style="margin-top:6vh">選好題組後按「開始作答」。學生用手機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 點「快問快答」。
@@ -142,6 +153,7 @@ function qrSvg(text) {
   return q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
 }
 
+let lastHtml = ""; // 題目區上次畫的內容，沒變就不重畫（圖片不會閃）
 let info = null, course = null, current = null, showBars = false, showWhy = false, offset = 0, last = null, previewing = false;
 // 投影片 Concept Quiz 頁的連結帶來的題組（?set=thermodynamics/Ch5_ConceptQuiz/03）
 let wantSet = new URLSearchParams(location.search).get("set");
@@ -186,11 +198,26 @@ function numBlock(q) {
     <div class="meta">${q.answered} 人作答${q.correct !== null ? ` · 答對 ${q.correct} 人（${q.answered ? Math.round((100 * q.correct) / q.answered) : 0}%）` : ""}<span class="en">${q.answered} responses${q.correct !== null ? ` · ${q.correct} correct` : ""}</span></div></div>`;
 }
 
-// 學生寫的理由（匿名，依選項分組）：結束作答後按「顯示理由」才出現
+// 預覽時標示這題的理由欄模式（選單有指定就用選單的）
+function whyNote(q) {
+  const sel = $("#why-mode").value, mode = sel === "" ? q.reason : Number(sel);
+  return mode === 2 ? `<div class="meta">＋理由：手寫或拍照（不能打字）<span class="en">+ reason: handwriting or photo</span></div>`
+    : mode === 1 ? `<div class="meta">＋理由欄（學生用一句話說明）<span class="en">+ reason field</span></div>` : "";
+}
+// 學生寫的理由（匿名，依選項分組）：結束作答後按「顯示理由」才出現。手寫與照片排成縮圖，點一下放大
 function whyList(q) {
   if (!showWhy || !q.reasons?.length) return "";
-  return `<div class="whys">${q.options.map((o, i) => { const g = q.reasons.filter((x) => x.choice === i); return g.length ? `<h4${q.answer === i ? ' class="ans"' : ""}>${esc(o.slice(0, 2))} ${g.length} 則</h4><ul>${g.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul>` : ""; }).join("")}</div>`;
+  const group = (g, head, cls = "") => (g.length ? `<h4${cls}>${head} ${g.length} 則</h4>
+    ${g.some((x) => x.text) ? `<ul>${g.filter((x) => x.text).map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul>` : ""}
+    ${g.some((x) => x.img) ? `<div class="whyimgs">${g.filter((x) => x.img).map((x) => `<img loading="lazy" src="/api/class/quiz/image?img=${x.img}" alt="">`).join("")}</div>` : ""}` : "");
+  return `<div class="whys">${q.options.map((o, i) => group(q.reasons.filter((x) => x.choice === i), esc(o.slice(0, 2)), q.answer === i ? ' class="ans"' : "")).join("")}
+    ${group(q.reasons.filter((x) => x.choice === null || x.choice < 0), "未選選項")}</div>`;
 }
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("#zoom")) return ev.target.closest("#zoom").remove();
+  const img = ev.target.closest(".whyimgs img");
+  if (img) document.body.insertAdjacentHTML("beforeend", `<div id="zoom"><img src="${img.src}" alt=""></div>`);
+});
 
 function render(d) {
   const r = d.run;
@@ -208,7 +235,7 @@ function render(d) {
     ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button>`
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}${d.questions.some((q) => q.reasons?.length) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}<button class="btn outline" data-act="reopen">重新開放 <span class="mins">${minutes()}</span> 分鐘<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;
   $("#qs").classList.toggle("hidebars", r.open && !showBars);
-  $("#qs").innerHTML = d.questions.map((q) => {
+  const html = d.questions.map((q) => {
     if (q.kind === "num") return numBlock(q);
     const sum = q.counts.reduce((a, b) => a + b, 0);
     return `<div class="qbox"><p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
@@ -216,7 +243,7 @@ function render(d) {
         <span class="bar2"><i style="width:${sum ? (100 * q.counts[i]) / sum : 0}%"></i></span><span class="k">${q.counts[i]}</span></div>`).join("")}
       <div class="meta">${sum} 人作答${q.answer !== null ? ` · 答對 ${q.counts[q.answer]} 人（${sum ? Math.round((100 * q.counts[q.answer]) / sum) : 0}%）` : ""}<span class="en">${sum} responses${q.answer !== null ? ` · ${q.counts[q.answer]} correct` : ""}</span>${q.reason ? ` · 已寫理由 ${q.reasonCount} 人` : ""}</div>${whyList(q)}</div>`;
   }).join("");
-  tex($("#qs"));
+  if (html !== lastHtml) { lastHtml = html; $("#qs").innerHTML = html; tex($("#qs")); }
 }
 
 async function refresh() {
@@ -255,12 +282,13 @@ document.addEventListener("click", async (ev) => {
 $("#start").onclick = () => startSet($("#set").value);
 // 換題組：沒有作答進行中就預覽新題組
 $("#set").onchange = () => { if (!last?.run?.open) showPreview($("#set").value); };
+$("#why-mode").onchange = () => { if (previewing) showPreview($("#set").value); };
 
 // 開始作答前：投影題目與 QR，學生可先掃碼登入
 async function showPreview(setId) {
   let d;
   try { d = await api(`/quiz/preview?set=${encodeURIComponent(setId)}`); } catch (e) { return toast(e.message, true); }
-  previewing = true; current = null; last = null;
+  previewing = true; current = null; last = null; lastHtml = "";
   $("#idle").classList.add("hidden");
   $("#live").classList.remove("hidden");
   $("#title").textContent = d.set.title;
@@ -273,7 +301,7 @@ async function showPreview(setId) {
   $("#qs").classList.remove("hidebars");
   $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
     ${q.kind === "num" ? `<div class="meta">數字填答，單位 ${esc(q.unit ?? "")}<span class="en">Numeric answer in ${esc(q.unit ?? "")}</span></div>`
-      : q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${fmt(o)}</span></div>`).join("") + (q.reason ? `<div class="meta">＋理由欄（學生用一句話說明）<span class="en">+ reason field</span></div>` : "")}</div>`).join("");
+      : q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${fmt(o)}</span></div>`).join("") + whyNote(q)}</div>`).join("");
   tex($("#qs"));
 }
 
@@ -296,7 +324,7 @@ try { const saved = Number(localStorage.getItem("quiz-minutes")); if (saved > 0)
 
 async function startSet(set) {
   if (!set) return;
-  try { const r = await api("/quiz/open", { set, minutes: minutes() }); current = r.id; showBars = false; showWhy = false; previewing = false; } catch (e) { return toast(e.message, true); }
+  try { const r = await api("/quiz/open", { set, minutes: minutes(), reasonMode: $("#why-mode").value === "" ? null : Number($("#why-mode").value) }); current = r.id; showBars = false; showWhy = false; previewing = false; } catch (e) { return toast(e.message, true); }
   $("#answered").parentElement.classList.remove("hidden");
   refresh();
 }

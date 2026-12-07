@@ -3,7 +3,8 @@
 // 老師按「結束作答」→「公布答案」，投影顯示各選項人數與正解，學生手機顯示自己的對錯與得分。
 // 題目由 Zuvio 題庫 CSV 或例題挖空 JSON 匯入（scripts/class-quiz-import.mjs）；分數＝答對題目的配分加總。
 // 題型：mc 選擇題；num 數字填答（例題推導挖空），與標準答案的相對誤差在 tol 內算對。
-// 選擇題可加理由欄（quiz_questions.reason = 1）：學生用一句話說明，不計分；結束作答後投影頁可匿名顯示。
+// 選擇題可加理由欄，不計分；結束作答後投影頁可匿名顯示。模式：1 打字（禁止貼上、記錄輸入過程）、
+// 2 手寫或拍照（不能打字，圖片存 quiz_images）。題目有預設（quiz_questions.reason），老師開題時可改（quiz_runs.reason_mode）。
 import { fail, json, log } from "./util.mjs";
 
 const DEFAULT_MINUTES = 5; // 預設作答時間；投影頁可用拉桿或輸入框指定（0.5～60 分鐘），時間到自動截止
@@ -29,7 +30,10 @@ function isCorrect(q, a) {
 }
 const sig4 = (x) => Number(Number(x).toPrecision(4));
 // 題目送到前端的共同欄位（不含正解）
-const pub = (q) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit, reason: Boolean(q.reason) });
+// 理由欄模式：0 沒有、1 打字、2 手寫或拍照。這次作答有指定就用指定的，否則照題目設定；數字題沒有理由欄
+const whyMode = (q, run) => (q.kind === "num" ? 0 : run?.reason_mode ?? q.reason ?? 0);
+const pub = (q, run) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit, reason: whyMode(q, run) });
+const MAX_IMAGE_B64 = 480e3; // 約 360 KB
 // 理由欄輸入過程的摘要。可疑＝單次輸入一口氣增加 BULK_CHARS 個字以上，或整段理由只用很少幾次輸入就出現
 // （逐字打字、注音／拼音選字每按一鍵都算一次輸入，所以正常打字的次數會遠多於字數）。
 const BULK_CHARS = 15;
@@ -74,7 +78,7 @@ async function preview(env, url) {
   const set = await env.CLASS_DB.prepare("SELECT id, course, title FROM quiz_sets WHERE id = ?").bind(url.searchParams.get("set") ?? "").first();
   if (!set) return fail(404, "no-set", "沒有這組題目。");
   const qs = await questions(env, set.id);
-  return json({ set, questions: qs.map(pub) });
+  return json({ set, questions: qs.map((q) => pub(q)) });
 }
 
 async function open(env, user, body) {
@@ -83,9 +87,10 @@ async function open(env, user, body) {
   const now = Date.now();
   // 同一門課同時只開一組
   await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, set.course, now).run();
+  const mode = [0, 1, 2].includes(body?.reasonMode) ? body.reasonMode : null; // 理由欄：null＝照題目設定
   const res = await env.CLASS_DB.prepare(
-    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by) VALUES (?, ?, ?, ?, ?)",
-  ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email).run();
+    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode) VALUES (?, ?, ?, ?, ?, ?)",
+  ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email, mode).run();
   await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}（${runMs(body?.minutes) / 60e3} 分鐘）` });
   return json({ id: res.meta.last_row_id });
 }
@@ -102,12 +107,13 @@ async function live(env, url) {
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const qs = await questions(env, run.set_id);
   const { results: answers } = await env.CLASS_DB.prepare("SELECT sid, n, choice, num, reason FROM quiz_answers WHERE run = ?").bind(run.id).all();
+  const { results: images } = await env.CLASS_DB.prepare("SELECT rowid AS id, sid, n, kind FROM quiz_images WHERE run = ?").bind(run.id).all();
   const who = await env.CLASS_DB.prepare("SELECT COUNT(DISTINCT sid) AS k FROM quiz_answers WHERE run = ?").bind(run.id).first();
   const total = await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM roster WHERE course = ? AND status = 'active'").bind(run.course).first();
   const now = Date.now();
   return json({
     now,
-    run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed) },
+    run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed), reasonMode: run.reason_mode ?? null },
     answered: who.k,
     total: total.k,
     away: (await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM quiz_away WHERE run = ?").bind(run.id).first()).k,
@@ -119,18 +125,22 @@ async function live(env, url) {
         const groups = new Map();
         for (const a of mine) { const k = sig4(a.num); groups.set(k, (groups.get(k) ?? 0) + 1); }
         return {
-          ...pub(q), answered: mine.length,
+          ...pub(q, run), answered: mine.length,
           value: run.revealed ? q.value : null, tol: run.revealed ? q.tol : null,
           correct: run.revealed ? mine.filter((a) => isCorrect(q, a)).length : null,
           top: [...groups].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([v, k]) => ({ v, k, ok: run.revealed ? isCorrect(q, { num: v }) : null })),
         };
       }
-      const why = mine.filter((a) => a.reason);
+      // 理由：打字的文字＋手寫／照片（img 是圖片編號，不含學號）
+      const why = [
+        ...mine.filter((a) => a.reason).map((a) => ({ sid: a.sid, choice: a.choice, text: a.reason })),
+        ...images.filter((g) => g.n === q.n).map((g) => ({ sid: g.sid, choice: mine.find((a) => a.sid === g.sid)?.choice ?? null, img: g.id, kind: g.kind })),
+      ];
       return {
-        ...pub(q), answered: mine.length, answer: run.revealed ? q.answer : null, counts: q.options.map((_, i) => mine.filter((a) => a.choice === i).length),
-        reasonCount: why.length,
+        ...pub(q, run), answered: mine.length, answer: run.revealed ? q.answer : null, counts: q.options.map((_, i) => mine.filter((a) => a.choice === i).length),
+        reasonCount: new Set(why.map((w) => w.sid)).size,
         // 理由只在結束作答後送出（匿名），作答中不顯示以免互相影響
-        reasons: q.reason && !isOpen(run, now) ? why.sort((a, b) => mix(`${run.id}:${a.sid}`) - mix(`${run.id}:${b.sid}`)).slice(0, 80).map((a) => ({ choice: a.choice, text: a.reason })) : null,
+        reasons: whyMode(q, run) && !isOpen(run, now) ? why.sort((a, b) => mix(`${run.id}:${a.sid}`) - mix(`${run.id}:${b.sid}`)).slice(0, 80).map(({ sid, ...w }) => w) : null,
       };
     }),
   });
@@ -201,13 +211,16 @@ async function current(env, user) {
     const qs = await questions(env, run.set_id);
     const { results: mine } = await env.CLASS_DB.prepare("SELECT n, choice, num, reason FROM quiz_answers WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
     const got = (n) => mine.find((m) => m.n === n) ?? null;
+    const { results: imgs } = await env.CLASS_DB.prepare("SELECT n, kind, at FROM quiz_images WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
     out.push({
       id: run.id, course: run.course, courseName: run.course_name, title: run.title,
       open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
       questions: qs.map((q) => ({
-        ...pub(q),
+        ...pub(q, run),
         mine: q.kind === "num" ? got(q.n)?.num ?? null : got(q.n)?.choice ?? null,
         myReason: got(q.n)?.reason ?? null,
+        myImage: imgs.find((g) => g.n === q.n)?.at ?? null,
+        myImageKind: imgs.find((g) => g.n === q.n)?.kind ?? null,
         answer: run.revealed ? (q.kind === "num" ? q.value : q.answer) : null,
         ok: run.revealed && got(q.n) ? isCorrect(q, got(q.n)) : null,
       })),
@@ -224,7 +237,7 @@ async function answer(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
-  const q = await env.CLASS_DB.prepare("SELECT options, kind FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
+  const q = await env.CLASS_DB.prepare("SELECT options, kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
   if (!q) return fail(400, "bad-choice", "選項不正確。");
   let choice = -1, num = null;
   if (q.kind === "num") {
@@ -235,7 +248,7 @@ async function answer(env, user, body) {
     if (!(Number.isInteger(choice) && choice >= 0 && choice < JSON.parse(q.options).length)) return fail(400, "bad-choice", "選項不正確。");
   }
   // 理由：有給才更新（沒給就保留原本的）
-  const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : null;
+  const reason = whyMode(q, run) === 1 && typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : null; // 手寫模式不收打字
   const typing = reason === null ? null : cleanTyping(body?.typing);
   await env.CLASS_DB.prepare(
     `INSERT INTO quiz_answers (run, sid, n, choice, num, at, reason, typing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -243,6 +256,57 @@ async function answer(env, user, body) {
          reason = COALESCE(excluded.reason, quiz_answers.reason), typing = COALESCE(excluded.typing, quiz_answers.typing)`,
   ).bind(run.id, user.sid, Number(body.n), choice, num, Date.now(), reason, typing).run();
   return json({ ok: true });
+}
+
+// 手寫或拍照的理由：上傳（data 為 data URL；null＝刪除）
+async function saveImage(env, user, body) {
+  const run = await getRun(env, body?.run);
+  if (!run) return fail(404, "no-run", "沒有這次作答。");
+  const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
+  if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
+  const n = Number(body?.n);
+  const q = await env.CLASS_DB.prepare("SELECT kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, n).first();
+  if (!q || whyMode(q, run) !== 2) return fail(400, "no-image", "這題不收手寫或照片。");
+  if (body?.data === null) {
+    await env.CLASS_DB.prepare("DELETE FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(run.id, user.sid, n).run();
+    return json({ ok: true, at: null });
+  }
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof body?.data === "string" ? body.data : "");
+  if (!m) return fail(400, "bad-image", "圖片格式不正確。");
+  if (m[2].length > MAX_IMAGE_B64) return fail(413, "too-big", "圖片太大，請重拍或重寫。");
+  const now = Date.now();
+  await env.CLASS_DB.prepare(
+    `INSERT INTO quiz_images (run, sid, n, kind, mime, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(run, sid, n) DO UPDATE SET kind = excluded.kind, mime = excluded.mime, data = excluded.data, at = excluded.at`,
+  ).bind(run.id, user.sid, n, body?.kind === "photo" ? "photo" : "draw", m[1], m[2], now).run();
+  return json({ ok: true, at: now });
+}
+
+// 讀圖片：學生只能看自己的（run＋n）；老師與教室電腦用圖片編號（img）
+async function getImage(env, user, url) {
+  const staff = user.role === "teacher" || user.role === "classroom";
+  const row = staff && url.searchParams.get("img")
+    ? await env.CLASS_DB.prepare("SELECT i.mime, i.data, q.course FROM quiz_images i JOIN quiz_runs q ON q.id = i.run WHERE i.rowid = ?").bind(Number(url.searchParams.get("img"))).first()
+    : user.role === "student"
+      ? await env.CLASS_DB.prepare("SELECT mime, data FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(Number(url.searchParams.get("run")), user.sid, Number(url.searchParams.get("n"))).first()
+      : null;
+  if (!row || (user.course && row.course !== user.course)) return fail(404, "no-image", "沒有這張圖。");
+  const bin = atob(row.data);
+  return new Response(Uint8Array.from(bin, (c) => c.charCodeAt(0)), { headers: { "content-type": row.mime, "cache-control": "private, max-age=600" } });
+}
+
+// 教師後台：最近的手寫／照片理由（含姓名）
+async function imageList(env, url) {
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT i.rowid AS id, q.opened_at, s.title, i.n, i.sid, r.name, i.kind, a.choice, x.answer
+       FROM quiz_images i JOIN quiz_runs q ON q.id = i.run JOIN quiz_sets s ON s.id = q.set_id
+       JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = i.n
+       LEFT JOIN quiz_answers a ON a.run = i.run AND a.sid = i.sid AND a.n = i.n
+       LEFT JOIN roster r ON r.course = q.course AND r.sid = i.sid
+      WHERE q.course = ? ORDER BY q.id DESC, i.n, i.sid LIMIT 120`,
+  ).bind(url.searchParams.get("course")).all();
+  return json({ images: results });
 }
 
 // 作答期間離開頁面：離開時回報一次（次數 +1），回來時回報離開了多久。
@@ -270,18 +334,19 @@ async function away(env, user, body) {
 async function reasonsCsv(env, url) {
   const course = url.searchParams.get("course");
   const { results } = await env.CLASS_DB.prepare(
-    `SELECT q.opened_at, s.title, a.n, a.sid, r.name, a.choice, x.answer, x.options, a.reason, a.typing
+    `SELECT q.opened_at, s.title, a.n, a.sid, r.name, a.choice, x.answer, x.options, a.reason, a.typing, i.kind AS image
        FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_sets s ON s.id = q.set_id
        JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
-      WHERE q.course = ? AND x.reason = 1 ORDER BY q.id, a.n, a.choice, a.sid`,
+       LEFT JOIN quiz_images i ON i.run = a.run AND i.sid = a.sid AND i.n = a.n
+      WHERE q.course = ? AND x.kind <> 'num' AND COALESCE(q.reason_mode, x.reason) > 0 ORDER BY q.id, a.n, a.choice, a.sid`,
   ).bind(course).all();
   const esc = (v) => (/[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
   const day = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
-  const lines = [["時間", "題組", "題號", "學號", "姓名", "選項", "對錯", "理由", "字數", "輸入秒數", "輸入次數", "單次最多輸入字數", "疑似一次貼入"].join(",")];
+  const lines = [["時間", "題組", "題號", "學號", "姓名", "選項", "對錯", "理由", "字數", "輸入秒數", "輸入次數", "單次最多輸入字數", "疑似一次貼入", "手寫或照片"].join(",")];
   for (const r of results) {
     const t = typingInfo(r.reason, r.typing);
     lines.push([day(r.opened_at), r.title, r.n, r.sid, r.name, "ABCDE"[r.choice] ?? "", r.choice === r.answer ? "對" : "錯", r.reason ?? "",
-      t?.len ?? "", t?.secs ?? "", t?.n ?? "", t?.max ?? "", t ? (t.flag ? "是" : "") : ""].map(esc).join(","));
+      t?.len ?? "", t?.secs ?? "", t?.n ?? "", t?.max ?? "", t ? (t.flag ? "是" : "") : "", { draw: "手寫", photo: "照片" }[r.image] ?? ""].map(esc).join(","));
   }
   return new Response("\ufeff" + lines.join("\r\n"), {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="quiz-reasons-${course}.csv"` },
@@ -317,6 +382,7 @@ export async function handleQuiz(request, env, url, user, body, path) {
     if (path === "/quiz/current" && method === "GET") return current(env, user);
     if (path === "/quiz/answer" && method === "POST") return answer(env, user, body);
     if (path === "/quiz/away" && method === "POST") return away(env, user, body);
+    if (path === "/quiz/image" && method === "POST") return saveImage(env, user, body);
   }
   if (staff && user.course) {
     // 投影片連結登入的課堂模式只能操作那一門課
@@ -338,5 +404,7 @@ export async function handleQuiz(request, env, url, user, body, path) {
   if (user.role === "teacher" && path === "/quiz/export.csv" && method === "GET") return exportCsv(env, url);
   if (user.role === "teacher" && path === "/quiz/away" && method === "GET") return awayReport(env, url);
   if (user.role === "teacher" && path === "/quiz/reasons.csv" && method === "GET") return reasonsCsv(env, url);
+  if (user.role === "teacher" && path === "/quiz/images" && method === "GET") return imageList(env, url);
+  if (path === "/quiz/image" && method === "GET") return getImage(env, user, url);
   return null;
 }
