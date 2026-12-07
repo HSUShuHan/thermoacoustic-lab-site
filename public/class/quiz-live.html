@@ -44,12 +44,16 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
 .hidebars .row .bar2 i, .hidebars .row .k { visibility: hidden; }
 .qbox .meta { font-size: clamp(12px, 1.6vh, 18px); color: var(--gray-500); }
 @media (max-width: 760px) { .live { grid-template-columns: 1fr; } }
+/* 中英並列：英文接在中文後面（區塊文字換行、按鈕同一行），字小一點 */
+.en { display: block; font-size: .62em; font-weight: 400; color: var(--gray-500); font-family: var(--font-sans); line-height: 1.3; margin-top: .2em; }
+.btn .en, .meta .en, .top .en { display: inline; margin: 0 0 0 .45em; font-size: .82em; color: inherit; opacity: .8; }
+.state.on .en { color: inherit; opacity: .8; }
 </style>
 </head>
 <body class="wide">
 <header class="top"><div class="wrap" style="max-width:none;padding-left:3vw;padding-right:3vw">
-  <a class="mark" href="/class/quiz-live.html">熱聲實驗室 · 快問快答</a>
-  <div class="who"><a href="/class/live.html" style="color:#fff">點名 →</a></div>
+  <a class="mark" href="/class/quiz-live.html">熱聲實驗室 · 快問快答<span class="en">Class Quiz</span></a>
+  <div class="who"><a href="/class/live.html" style="color:#fff">點名<span class="en">Roll call</span> →</a></div>
 </div></header>
 
 <main class="stage">
@@ -62,16 +66,17 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
     <div class="bar">
       <div class="chips" id="courses"></div>
       <select id="set"></select>
-      <button class="btn" id="start">開始作答</button>
+      <button class="btn" id="start">開始作答<span class="en">Start</span></button>
     </div>
-    <div id="idle" class="state" style="margin-top:6vh">選好題組後按「開始作答」。學生用手機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 點「快問快答」。</div>
+    <div id="idle" class="state" style="margin-top:6vh">選好題組後按「開始作答」。學生用手機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 點「快問快答」。
+      <span class="en">Choose a question set and press Start. Students scan the QR, or open <b>thermoacoustictw.org/class</b> and tap the quiz card.</span></div>
 
     <div id="live" class="live hidden">
       <div class="left">
         <div class="title" id="title"></div>
         <div class="state" id="state"></div>
         <div class="qr" id="qrbox"><div id="qr"></div><div class="u">thermoacoustictw.org/class/quiz</div></div>
-        <div>已作答<div class="big" id="answered">0<small> / 0</small></div></div>
+        <div class="state">已作答<span class="en" style="display:inline;margin-left:.4em">Answered</span><div class="big" id="answered">0<small> / 0</small></div></div>
         <div class="controls" id="controls"></div>
       </div>
       <div class="qs" id="qs"></div>
@@ -99,7 +104,7 @@ async function api(path, body) {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤"), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤 / Something went wrong"), { status: res.status });
   return data;
 }
 
@@ -150,20 +155,20 @@ function render(d) {
   $("#title").textContent = r.title;
   const left = r.closesAt - (Date.now() + offset);
   $("#state").className = "state" + (r.open ? " on" : "");
-  $("#state").textContent = r.open ? `作答中 · 剩 ${mmss(left)}` : r.revealed ? "已公布答案" : "作答已結束";
+  $("#state").innerHTML = r.open ? `作答中 · 剩 ${mmss(left)}<span class="en">Answering · ${mmss(left)} left</span>` : r.revealed ? `已公布答案<span class="en">Answers revealed</span>` : `作答已結束<span class="en">Answering closed</span>`;
   $("#qrbox").classList.toggle("hidden", !r.open);
   $("#answered").innerHTML = `${d.answered}<small> / ${d.total}</small>`;
   $("#answered").parentElement.classList.remove("hidden");
   $("#controls").innerHTML = r.open
-    ? `<button class="btn" data-act="close">結束作答</button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布" : "顯示分布"}</button>`
-    : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案</button>`}<button class="btn outline" data-act="reopen">重新開放</button><button class="btn outline" data-act="next">換下一組</button>`;
+    ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button>`
+    : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}<button class="btn outline" data-act="reopen">重新開放<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;
   $("#qs").classList.toggle("hidebars", r.open && !showBars);
   $("#qs").innerHTML = d.questions.map((q) => {
     const sum = q.counts.reduce((a, b) => a + b, 0);
     return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
       ${q.options.map((o, i) => `<div class="row${q.answer === i ? " ans" : ""}"><span class="o">${esc(o)}</span>
         <span class="bar2"><i style="width:${sum ? (100 * q.counts[i]) / sum : 0}%"></i></span><span class="k">${q.counts[i]}</span></div>`).join("")}
-      <div class="meta">${sum} 人作答${q.answer !== null ? ` · 答對 ${q.counts[q.answer]} 人（${sum ? Math.round((100 * q.counts[q.answer]) / sum) : 0}%）` : ""}</div></div>`;
+      <div class="meta">${sum} 人作答${q.answer !== null ? ` · 答對 ${q.counts[q.answer]} 人（${sum ? Math.round((100 * q.counts[q.answer]) / sum) : 0}%）` : ""}<span class="en">${sum} responses${q.answer !== null ? ` · ${q.counts[q.answer]} correct` : ""}</span></div></div>`;
   }).join("");
 }
 
@@ -212,10 +217,10 @@ async function showPreview(setId) {
   $("#live").classList.remove("hidden");
   $("#title").textContent = d.set.title;
   $("#state").className = "state";
-  $("#state").textContent = "尚未開始：先掃 QR 登入，老師按「開始作答」後就能作答";
+  $("#state").innerHTML = `尚未開始：先掃 QR 登入，老師按「開始作答」後就能作答<span class="en">Not started yet: scan the QR to sign in. You can answer once the instructor presses Start.</span>`;
   $("#qrbox").classList.remove("hidden");
   $("#answered").parentElement.classList.add("hidden");
-  $("#controls").innerHTML = `<button class="btn" data-act="start" style="font-size:20px;padding:14px 28px">開始作答</button>`;
+  $("#controls").innerHTML = `<button class="btn" data-act="start" style="font-size:20px;padding:14px 28px">開始作答<span class="en">Start</span></button>`;
   $("#qs").classList.remove("hidebars");
   $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
     ${q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${esc(o)}</span></div>`).join("")}</div>`).join("");

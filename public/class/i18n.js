@@ -36,6 +36,11 @@
     "這支手機這堂課已經幫另一位同學簽到過了。請用自己的手機簽到，或下課找老師。": "This phone has already checked in another student for this class. Use your own phone, or see the instructor after class.",
     "這支手機這堂課已經幫另一位同學簽到過了。": "This phone has already checked in another student for this class.",
   };
+  // 中英並列的頁面用：不論目前語言，取伺服器訊息的英文（沒有對照則空字串）
+  window.trMsgEn = (m) => {
+    const max = /^最多填 (\d+) 個志願。$/.exec(m ?? "");
+    return MSG[m] ?? (max ? `You can list at most ${max[1]} preferences.` : "");
+  };
   window.trMsg = (m) => {
     if (lang !== "en" || !m) return m;
     const max = /^最多填 (\d+) 個志願。$/.exec(m);

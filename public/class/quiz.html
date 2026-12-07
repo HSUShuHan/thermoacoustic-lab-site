@@ -21,6 +21,14 @@
 .opt.wrong { border: 2px solid var(--accent-600); background: var(--accent-50); color: var(--accent-700); padding: 10px 13px; }
 .opt .tag { float: right; font-size: 13px; font-weight: 600; }
 .score { font-family: var(--font-serif); font-size: 28px; color: var(--brand-800); font-weight: 600; }
+/* 本頁中英並列（不切換）：中文在前，英文接在下一行、字小一點 */
+html:not(.x) body .l-zh { display: inline !important; }
+html:not(.x) body .l-en { display: block !important; font-size: .8em; font-weight: 400; color: var(--gray-500); margin-top: 2px; }
+html:not(.x) body p.l-en { margin-top: -8px; }
+.top .l-en { color: var(--brand-100) !important; font-family: var(--font-sans); }
+.note .l-en, .opt .l-en { color: inherit !important; opacity: .8; }
+.btn .l-en { color: inherit !important; opacity: .85; }
+#lang { display: none !important; }
 </style>
 </head>
 <body>
@@ -66,11 +74,14 @@ async function api(path, body) {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(trMsg(data.message) || L("發生錯誤，請再試一次。", "Something went wrong. Please try again.")), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.message ? data.message + (trMsgEn(data.message) ? ` / ${trMsgEn(data.message)}` : "") : "發生錯誤，請再試一次。 / Something went wrong. Please try again."), { status: res.status });
   return data;
 }
 
 let state = null, sig = "";
+// 中英並列：L 產生兩段（CSS 讓英文接在下一行）；T 給標籤這類短字，一行並列
+const L = (zh, en) => `<span class="l-zh">${zh}</span><span class="l-en">${en}</span>`;
+const T = (zh, en) => `${zh} ${en}`;
 
 // 從投影畫面 QR 掃進來（?scan=1）且沒登入：直接跳 Google 登入；LINE 等內建瀏覽器擋 Google，只顯示說明
 const inApp = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
@@ -100,11 +111,11 @@ function render() {
       ${q.options.map((o, i) => {
         const chosen = q.mine === i;
         const cls = q.answer === null ? "" : i === q.answer ? " right" : chosen ? " wrong" : "";
-        const tag = q.answer === null ? "" : i === q.answer ? (chosen ? L("正解 · 你的答案", "Correct · your answer") : L("正解", "Correct")) : chosen ? L("你的答案", "Your answer") : "";
+        const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
         return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${esc(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
     </div>`).join("");
-    return `<section class="course"><h2>${esc(L(r.courseName, COURSE_EN[r.course] ?? r.courseName))}</h2>
+    return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
       <div class="card">${qs}</div></section>`;
