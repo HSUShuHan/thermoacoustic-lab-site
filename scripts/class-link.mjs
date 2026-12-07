@@ -45,6 +45,15 @@ writeFileSync(out, `% 自動產生（${new Date().toISOString().slice(0, 10)}）
       at (current page.south east) {\\href{${host}/api/class/go/${token}}{開始點名}};
   \\end{tikzpicture}%
 }
+% Concept Quiz 頁右上角的「快問快答」：同一個憑證，登入後直接開快問快答投影頁並選好題組。
+% 用法：\\quizlink{Ch5}{3} ＝ Ch5_ConceptQuiz 的第 3 組（學生版沒有本檔，\\quizlink 為空）
+\\newcommand{\\quizlink}[2]{%
+  \\begin{tikzpicture}[remember picture,overlay]
+    \\node[anchor=north east, xshift=-4mm, yshift=-2.5mm, fill=white, draw=orange!80!black, line width=.8pt,
+          inner xsep=8pt, inner ysep=4pt, text=orange!80!black, font=\\small\\bfseries]
+      at (current page.north east) {\\href{${host}/api/class/go/${token}?quiz=#1.#2}{快問快答}};
+  \\end{tikzpicture}%
+}
 % sintef 版型（動力學）自動放在標題頁；自繪封面（熱力學）在封面 frame 內呼叫 \\rollcallbutton
 \\addtobeamertemplate{title page}{}{\\rollcallbutton}
 `);

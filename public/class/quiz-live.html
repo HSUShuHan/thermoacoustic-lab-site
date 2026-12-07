@@ -111,6 +111,12 @@ function qrSvg(text) {
 }
 
 let info = null, course = null, current = null, showBars = false, offset = 0, last = null;
+// 投影片 Concept Quiz 頁的連結帶來的題組（?set=thermodynamics/Ch5_ConceptQuiz/03）
+let wantSet = new URLSearchParams(location.search).get("set");
+if (wantSet) {
+  try { sessionStorage.setItem("live-course", wantSet.split("/")[0]); } catch {}
+  history.replaceState(null, "", "/class/quiz-live");
+}
 
 function pickDefaultCourse() {
   const saved = sessionStorage.getItem("live-course");
@@ -126,7 +132,8 @@ async function loadSets() {
   const groups = [...new Set(sets.map((s) => s.source))];
   const day = (ms) => { const d = new Date(ms + 8 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
   // 預設選「還沒用過的第一組」
-  const next = sets.find((s) => !s.last_run) ?? sets[0];
+  const next = sets.find((s) => s.id === wantSet) ?? sets.find((s) => !s.last_run) ?? sets[0];
+  wantSet = null;
   $("#set").innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">${sets.filter((s) => s.source === g).map((s) =>
     `<option value="${esc(s.id)}"${s.id === next?.id ? " selected" : ""}>${esc(s.title)}（${s.n} 題）${s.last_run ? ` · 已用 ${day(s.last_run)}` : ""}</option>`).join("")}</optgroup>`).join("");
 }
