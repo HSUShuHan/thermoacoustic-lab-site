@@ -23,6 +23,10 @@
 .opt.right { border: 2px solid var(--ok); background: var(--ok-bg); color: var(--ok); padding: 10px 13px; }
 .opt.wrong { border: 2px solid var(--accent-600); background: var(--accent-50); color: var(--accent-700); padding: 10px 13px; }
 .opt .tag { float: right; font-size: 13px; font-weight: 600; }
+/* 長數學式：在選項或題幹內換行；真的放不下時只在該式內橫向捲動，不撐寬整頁 */
+.opt, .q .stem { overflow-wrap: anywhere; }
+.opt .katex .base { margin-top: 2px; margin-bottom: 2px; }
+html, body { overflow-x: hidden; }
 .numf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .numf input { font: inherit; font-size: 20px; font-family: var(--font-mono); width: 9em; padding: 8px 10px; border: 2px solid var(--brand-800); border-radius: 2px; }
 .numf .u { font-family: var(--font-mono); color: var(--gray-700); }
@@ -73,10 +77,12 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // 題目與選項：$…$ 用 KaTeX 排版（與投影片同樣的 LaTeX）；**…** 顯示成粗體
 const KATEX_MACROS = { "\\vect": "\\mathbf{#1}", "\\Vol": "{\\rlap{\\kern0.07em\\rule[0.72ex]{0.5em}{0.055em}}V}" };
-const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+// 數學式以外的 \\textbf{…}、\\emph{…} 也當成粗體（題庫偶爾會這樣寫）
+const fmt = (s) => esc(s).split(/(\$[^$]*\$)/).map((part) => (part.startsWith("$") ? part
+  : part.replace(/\\(?:textbf|emph|textit)\{([^{}]*)\}/g, "<b>$1</b>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"))).join("");
 function tex(el) {
   if (!window.renderMathInElement) return setTimeout(() => tex(el), 200);
-  renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], macros: { ...KATEX_MACROS }, throwOnError: false });
+  renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], macros: { ...KATEX_MACROS }, throwOnError: false, output: "html" }); // 只輸出 HTML：隱藏的 MathML 在 Safari 捲動時會造成版面異常
 }
 
 const COURSE_EN = { dynamics: "Dynamics", thermodynamics: "Thermodynamics" };
