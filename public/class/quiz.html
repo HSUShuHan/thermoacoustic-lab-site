@@ -139,7 +139,7 @@ function whyBox(r, q) {
   const text = drafts.get(dkey(r.id, q.n)) ?? q.myReason ?? "";
   if (!r.open) return text ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b>${esc(text)}</p>` : "";
   return `<label class="whylabel">${T("理由（一句話說明為什麼）", "Reason (one sentence: why?)")}
-    <textarea class="why" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea></label>
+    <textarea class="why" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" autocomplete="off" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea></label>
     <p class="muted small why-st" style="margin:4px 0 0">${q.myReason ? T("理由已儲存", "Reason saved") : ""}</p>`;
 }
 // 把草稿存到伺服器（要先選了選項才有地方存）
@@ -279,6 +279,14 @@ $("#app").addEventListener("input", (ev) => {
   const t = ev.target.closest(".why");
   if (t) drafts.set(dkey(Number(t.dataset.run), Number(t.dataset.n)), t.value);
 });
+// 理由欄只能自己打字：擋掉貼上與拖入（擋不到的：部分 Android 鍵盤的剪貼簿鍵、語音輸入）
+const noPaste = (ev) => {
+  if (!ev.target.closest?.(".why")) return;
+  if (ev.type === "beforeinput" && !/^insertFrom(Paste|Drop|Yank)/.test(ev.inputType ?? "")) return;
+  ev.preventDefault();
+  toast("理由請自己打字，不能貼上 / Please type your reason; pasting is disabled", true);
+};
+["paste", "drop", "beforeinput"].forEach((t) => $("#app").addEventListener(t, noPaste));
 // 離開理由欄時自動儲存
 $("#app").addEventListener("change", (ev) => {
   const t = ev.target.closest(".why");
