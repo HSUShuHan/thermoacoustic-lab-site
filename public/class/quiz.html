@@ -20,6 +20,12 @@
 .opt.right { border: 2px solid var(--ok); background: var(--ok-bg); color: var(--ok); padding: 10px 13px; }
 .opt.wrong { border: 2px solid var(--accent-600); background: var(--accent-50); color: var(--accent-700); padding: 10px 13px; }
 .opt .tag { float: right; font-size: 13px; font-weight: 600; }
+.numf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.numf input { font: inherit; font-size: 20px; font-family: var(--font-mono); width: 9em; padding: 8px 10px; border: 2px solid var(--brand-800); border-radius: 2px; }
+.numf .u { font-family: var(--font-mono); color: var(--gray-700); }
+.numres { border: 2px solid; border-radius: 2px; padding: 10px 14px; font-family: var(--font-mono); font-size: 16px; }
+.numres.right { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
+.numres.wrong { border-color: var(--accent-600); background: var(--accent-50); color: var(--accent-700); }
 .score { font-family: var(--font-serif); font-size: 28px; color: var(--brand-800); font-weight: 600; }
 /* 本頁中英並列（不切換）：中文在前，英文接在下一行、字小一點 */
 html:not(.x) body .l-zh { display: inline !important; }
@@ -94,6 +100,18 @@ function showGuest() {
   $("#app").classList.add("hidden");
 }
 
+// 數字填答：公布前是輸入框，公布後顯示自己的答案與標準答案
+function numBox(r, q) {
+  const u = esc(q.unit ?? "");
+  if (q.answer !== null) return `<div class="numres ${q.ok ? "right" : "wrong"}">
+      ${T("你的答案", "Your answer")}：${q.mine ?? "—"} ${u}${q.ok ? " ✓" : ""}<br>${T("正解", "Correct")}：${q.answer} ${u}</div>`;
+  return `<form class="numf" data-run="${r.id}" data-n="${q.n}">
+      <input name="v" inputmode="decimal" autocomplete="off" value="${q.mine ?? ""}" ${r.open ? "" : "disabled"} aria-label="answer">
+      <span class="u">${u}</span>
+      <button class="btn" ${r.open ? "" : "disabled"}>${T("送出", "Submit")}</button></form>
+    <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已送出", "Submitted")}：${q.mine} ${u}` : ""}</p>`;
+}
+
 function render() {
   const runs = state.runs;
   if (!runs.length) {
@@ -102,13 +120,13 @@ function render() {
   }
   $("#app").innerHTML = runs.map((r) => {
     const status = r.open
-      ? `<div class="note ok">${L("作答中：每題點一個選項，截止前都可以改。", "Answering: tap one option per question; you can change it until time is up.")}</div>`
+      ? `<div class="note ok">${L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")}</div>`
       : r.revealed
         ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div></div>`
         : `<div class="note">${L("作答已結束，等老師公布答案。", "Answering has ended. Wait for the instructor to reveal the answers.")}</div>`;
     const qs = r.questions.map((q) => `<div class="q">
       <p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
-      ${q.options.map((o, i) => {
+      ${q.kind === "num" ? numBox(r, q) : q.options.map((o, i) => {
         const chosen = q.mine === i;
         const cls = q.answer === null ? "" : i === q.answer ? " right" : chosen ? " wrong" : "";
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
@@ -144,6 +162,19 @@ $("#app").addEventListener("click", async (ev) => {
     q.mine = choice;
     sig = JSON.stringify(state.runs);
   } catch (e) { toast(e.message, true); load(); }
+});
+$("#app").addEventListener("submit", async (ev) => {
+  const f = ev.target.closest(".numf");
+  if (!f) return;
+  ev.preventDefault();
+  const run = Number(f.dataset.run), n = Number(f.dataset.n), raw = f.v.value.replace(/,/g, "").trim();
+  if (raw === "" || !Number.isFinite(Number(raw))) return toast("請輸入數字 / Please enter a number", true);
+  try {
+    await api("/quiz/answer", { run, n, num: Number(raw) });
+    state.runs.find((r) => r.id === run).questions.find((x) => x.n === n).mine = Number(raw);
+    sig = ""; render(); sig = JSON.stringify(state.runs);
+    toast(`已送出 Submitted：${raw}`);
+  } catch (e) { toast(e.message, true); }
 });
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/quiz"; };
 

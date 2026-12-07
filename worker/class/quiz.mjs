@@ -1,7 +1,8 @@
 // 快問快答（/api/class/quiz/*）。
 // 流程：老師在投影頁選一組題目按「開始作答」→ 學生手機作答（一組通常 3 題，截止前可改）→
 // 老師按「結束作答」→「公布答案」，投影顯示各選項人數與正解，學生手機顯示自己的對錯與得分。
-// 題目由 Zuvio 題庫 CSV 匯入（scripts/class-quiz-import.mjs）；分數＝答對題目的配分加總。
+// 題目由 Zuvio 題庫 CSV 或例題挖空 JSON 匯入（scripts/class-quiz-import.mjs）；分數＝答對題目的配分加總。
+// 題型：mc 選擇題；num 數字填答（例題推導挖空），與標準答案的相對誤差在 tol 內算對。
 import { fail, json, log } from "./util.mjs";
 
 const RUN_MINUTES = 30; // 忘了按結束時，開啟後 30 分鐘自動截止
@@ -10,9 +11,19 @@ const LIVE_WINDOW = 6 * 3600e3; // 投影頁／學生頁接回 6 小時內最近
 const isOpen = (run, now = Date.now()) => run.opened_at <= now && now < run.closes_at;
 
 async function questions(env, setId) {
-  const { results } = await env.CLASS_DB.prepare("SELECT n, stem, options, answer, points FROM quiz_questions WHERE set_id = ? ORDER BY n").bind(setId).all();
+  const { results } = await env.CLASS_DB.prepare("SELECT n, stem, options, answer, points, kind, value, tol, unit FROM quiz_questions WHERE set_id = ? ORDER BY n").bind(setId).all();
   return results.map((q) => ({ ...q, options: JSON.parse(q.options) }));
 }
+
+// a = { choice, num }
+function isCorrect(q, a) {
+  if (!a) return false;
+  if (q.kind === "num") return a.num !== null && Math.abs(a.num - q.value) <= Math.max((q.tol ?? 0.02) * Math.abs(q.value), 1e-9);
+  return a.choice === q.answer;
+}
+const sig4 = (x) => Number(Number(x).toPrecision(4));
+// 題目送到前端的共同欄位（不含正解）
+const pub = (q) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit });
 
 async function getRun(env, id) {
   return env.CLASS_DB.prepare(
@@ -38,7 +49,7 @@ async function preview(env, url) {
   const set = await env.CLASS_DB.prepare("SELECT id, course, title FROM quiz_sets WHERE id = ?").bind(url.searchParams.get("set") ?? "").first();
   if (!set) return fail(404, "no-set", "沒有這組題目。");
   const qs = await questions(env, set.id);
-  return json({ set, questions: qs.map(({ n, stem, options, points }) => ({ n, stem, options, points })) });
+  return json({ set, questions: qs.map(pub) });
 }
 
 async function open(env, user, body) {
@@ -65,7 +76,7 @@ async function live(env, url) {
   const run = await getRun(env, id);
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const qs = await questions(env, run.set_id);
-  const { results: counts } = await env.CLASS_DB.prepare("SELECT n, choice, COUNT(*) AS k FROM quiz_answers WHERE run = ? GROUP BY n, choice").bind(run.id).all();
+  const { results: answers } = await env.CLASS_DB.prepare("SELECT n, choice, num FROM quiz_answers WHERE run = ?").bind(run.id).all();
   const who = await env.CLASS_DB.prepare("SELECT COUNT(DISTINCT sid) AS k FROM quiz_answers WHERE run = ?").bind(run.id).first();
   const total = await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM roster WHERE course = ? AND status = 'active'").bind(run.course).first();
   const now = Date.now();
@@ -75,11 +86,21 @@ async function live(env, url) {
     answered: who.k,
     total: total.k,
     // 公布前不送正解，避免投影畫面提前露出
-    questions: qs.map((q) => ({
-      n: q.n, stem: q.stem, options: q.options, points: q.points,
-      answer: run.revealed ? q.answer : null,
-      counts: q.options.map((_, i) => counts.find((c) => c.n === q.n && c.choice === i)?.k ?? 0),
-    })),
+    questions: qs.map((q) => {
+      const mine = answers.filter((a) => a.n === q.n);
+      if (q.kind === "num") {
+        // 數字題：依 4 位有效數字歸類，列出最常見的答案
+        const groups = new Map();
+        for (const a of mine) { const k = sig4(a.num); groups.set(k, (groups.get(k) ?? 0) + 1); }
+        return {
+          ...pub(q), answered: mine.length,
+          value: run.revealed ? q.value : null, tol: run.revealed ? q.tol : null,
+          correct: run.revealed ? mine.filter((a) => isCorrect(q, a)).length : null,
+          top: [...groups].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([v, k]) => ({ v, k, ok: run.revealed ? isCorrect(q, { num: v }) : null })),
+        };
+      }
+      return { ...pub(q), answered: mine.length, answer: run.revealed ? q.answer : null, counts: q.options.map((_, i) => mine.filter((a) => a.choice === i).length) };
+    }),
   });
 }
 
@@ -102,11 +123,17 @@ async function exportCsv(env, url) {
        FROM quiz_runs q JOIN quiz_sets s ON s.id = q.set_id WHERE q.course = ? ORDER BY q.id`,
   ).bind(course).all();
   const { results: roster } = await env.CLASS_DB.prepare("SELECT sid, name, klass FROM roster WHERE course = ? AND status = 'active' ORDER BY sid").bind(course).all();
-  const { results: scores } = await env.CLASS_DB.prepare(
-    `SELECT a.run, a.sid, SUM(CASE WHEN a.choice = x.answer THEN x.points ELSE 0 END) AS score
+  const { results: rows } = await env.CLASS_DB.prepare(
+    `SELECT a.run, a.sid, a.choice, a.num, x.kind, x.answer, x.value, x.tol, x.points
        FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n
-      WHERE q.course = ? GROUP BY a.run, a.sid`,
+      WHERE q.course = ?`,
   ).bind(course).all();
+  const scores = [];
+  for (const r of rows) {
+    let s = scores.find((x) => x.run === r.run && x.sid === r.sid);
+    if (!s) scores.push((s = { run: r.run, sid: r.sid, score: 0 }));
+    if (isCorrect(r, r)) s.score += r.points;
+  }
   const esc = (v) => (/[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
   const day = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
   const lines = [["學號", "姓名", "班級", ...runs.map((r) => `${day(r.opened_at)} ${r.title}（滿分 ${r.full}）`), "作答次數", "總分"].map(esc).join(",")];
@@ -136,13 +163,18 @@ async function current(env, user) {
     if (seen.has(run.course)) continue; // 每門課只看最近一次
     seen.add(run.course);
     const qs = await questions(env, run.set_id);
-    const { results: mine } = await env.CLASS_DB.prepare("SELECT n, choice FROM quiz_answers WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
-    const pick = (n) => mine.find((m) => m.n === n)?.choice ?? null;
+    const { results: mine } = await env.CLASS_DB.prepare("SELECT n, choice, num FROM quiz_answers WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
+    const got = (n) => mine.find((m) => m.n === n) ?? null;
     out.push({
       id: run.id, course: run.course, courseName: run.course_name, title: run.title,
       open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
-      questions: qs.map((q) => ({ n: q.n, stem: q.stem, options: q.options, points: q.points, mine: pick(q.n), answer: run.revealed ? q.answer : null })),
-      score: run.revealed ? qs.reduce((s, q) => s + (pick(q.n) === q.answer ? q.points : 0), 0) : null,
+      questions: qs.map((q) => ({
+        ...pub(q),
+        mine: q.kind === "num" ? got(q.n)?.num ?? null : got(q.n)?.choice ?? null,
+        answer: run.revealed ? (q.kind === "num" ? q.value : q.answer) : null,
+        ok: run.revealed && got(q.n) ? isCorrect(q, got(q.n)) : null,
+      })),
+      score: run.revealed ? qs.reduce((s, q) => s + (isCorrect(q, got(q.n)) ? q.points : 0), 0) : null,
       full: qs.reduce((s, q) => s + q.points, 0),
     });
   }
@@ -155,12 +187,19 @@ async function answer(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
-  const q = await env.CLASS_DB.prepare("SELECT options FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
-  const choice = Number(body?.choice);
-  if (!q || !(Number.isInteger(choice) && choice >= 0 && choice < JSON.parse(q.options).length)) return fail(400, "bad-choice", "選項不正確。");
+  const q = await env.CLASS_DB.prepare("SELECT options, kind FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
+  if (!q) return fail(400, "bad-choice", "選項不正確。");
+  let choice = -1, num = null;
+  if (q.kind === "num") {
+    num = typeof body?.num === "number" ? body.num : Number(String(body?.num ?? "").replace(/,/g, "").trim());
+    if (!Number.isFinite(num) || String(body?.num ?? "").trim() === "") return fail(400, "bad-number", "請輸入數字。");
+  } else {
+    choice = Number(body?.choice);
+    if (!(Number.isInteger(choice) && choice >= 0 && choice < JSON.parse(q.options).length)) return fail(400, "bad-choice", "選項不正確。");
+  }
   await env.CLASS_DB.prepare(
-    "INSERT INTO quiz_answers (run, sid, n, choice, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(run, sid, n) DO UPDATE SET choice = excluded.choice, at = excluded.at",
-  ).bind(run.id, user.sid, Number(body.n), choice, Date.now()).run();
+    "INSERT INTO quiz_answers (run, sid, n, choice, num, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(run, sid, n) DO UPDATE SET choice = excluded.choice, num = excluded.num, at = excluded.at",
+  ).bind(run.id, user.sid, Number(body.n), choice, num, Date.now()).run();
   return json({ ok: true });
 }
 

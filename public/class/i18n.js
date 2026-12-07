@@ -26,6 +26,7 @@
     "填志願只開放期中考不及格的同學。": "Only students who scored below 60 on the midterm can list preferences.",
     "現在不是填志願的時間。": "Preferences are not open now.",
     "志願不能重複。": "Each preference must be a different topic.",
+    "請輸入數字。": "Please enter a number.",
     "請先登入。": "Please sign in first.",
     "來源不符。": "Request origin mismatch.",
     "目前沒有進行中的點名。": "No roll call is in progress.",

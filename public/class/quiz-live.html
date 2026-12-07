@@ -148,6 +148,17 @@ function renderCourses() {
   $("#courses").innerHTML = info.courses.map((c) => `<button class="chip" data-course="${c.slug}" aria-pressed="${c.slug === course}">${esc(c.name)}</button>`).join("");
 }
 
+// 數字題：列出最常見的幾個答案（4 位有效數字歸類）；公布後標出正解與答對人數
+function numBlock(q) {
+  const u = esc(q.unit ?? "");
+  const max = Math.max(1, ...q.top.map((t) => t.k));
+  return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+    ${q.value !== null ? `<div class="row ans"><span class="o">正解 ${q.value} ${u}（±${Math.round(q.tol * 100)}%）<span class="en">Correct</span></span><span></span><span></span></div>` : ""}
+    ${q.top.map((t) => `<div class="row${t.ok ? " ans" : ""}"><span class="o" style="font-family:var(--font-mono)">${t.v} ${u}</span>
+      <span class="bar2"><i style="width:${(100 * t.k) / max}%"></i></span><span class="k">${t.k}</span></div>`).join("")}
+    <div class="meta">${q.answered} 人作答${q.correct !== null ? ` · 答對 ${q.correct} 人（${q.answered ? Math.round((100 * q.correct) / q.answered) : 0}%）` : ""}<span class="en">${q.answered} responses${q.correct !== null ? ` · ${q.correct} correct` : ""}</span></div></div>`;
+}
+
 function render(d) {
   const r = d.run;
   $("#idle").classList.add("hidden");
@@ -164,6 +175,7 @@ function render(d) {
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}<button class="btn outline" data-act="reopen">重新開放<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;
   $("#qs").classList.toggle("hidebars", r.open && !showBars);
   $("#qs").innerHTML = d.questions.map((q) => {
+    if (q.kind === "num") return numBlock(q);
     const sum = q.counts.reduce((a, b) => a + b, 0);
     return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
       ${q.options.map((o, i) => `<div class="row${q.answer === i ? " ans" : ""}"><span class="o">${esc(o)}</span>
@@ -223,7 +235,8 @@ async function showPreview(setId) {
   $("#controls").innerHTML = `<button class="btn" data-act="start" style="font-size:20px;padding:14px 28px">開始作答<span class="en">Start</span></button>`;
   $("#qs").classList.remove("hidebars");
   $("#qs").innerHTML = d.questions.map((q) => `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
-    ${q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${esc(o)}</span></div>`).join("")}</div>`).join("");
+    ${q.kind === "num" ? `<div class="meta">數字填答，單位 ${esc(q.unit ?? "")}<span class="en">Numeric answer in ${esc(q.unit ?? "")}</span></div>`
+      : q.options.map((o) => `<div class="row"><span class="o" style="white-space:normal">${esc(o)}</span></div>`).join("")}</div>`).join("");
 }
 
 async function startSet(set) {

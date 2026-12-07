@@ -501,8 +501,11 @@ async function linkLogin(request, env, token, url) {
   }
   // Concept Quiz 頁的「快問快答」按鈕：?quiz=Ch5.3 → 開快問快答投影頁、選好那一組（老師再按開始作答）。
   // 快問快答按鈕不限上課時段（PI 2026-12-07）；封面「開始點名」仍只在上課時段有效。
-  const m = /^(Ch[0-9-]+)\.(\d{1,2})$/.exec(url.searchParams.get("quiz") ?? "");
-  const set = m ? `${row.course}/${m[1]}_ConceptQuiz/${m[2].padStart(2, "0")}` : null;
+  // ?quiz=Ch5.3 → Ch5_ConceptQuiz 第 3 組；?quiz=Ex.5-7a → 例題 5-7 推導挖空第 a 格
+  const q = url.searchParams.get("quiz") ?? "";
+  const m = /^(Ch[0-9-]+)\.(\d{1,2})$/.exec(q);
+  const ex = /^Ex\.(\d{1,2}-\d{1,2}[a-z]?)$/.exec(q);
+  const set = m ? `${row.course}/${m[1]}_ConceptQuiz/${m[2].padStart(2, "0")}` : ex ? `${row.course}/Ex/${ex[1]}` : null;
   const quiz = set && (await env.CLASS_DB.prepare("SELECT 1 FROM quiz_sets WHERE id = ?").bind(set).first());
   const until = slotUntil(row.course) ?? (quiz ? Date.now() + CLASSROOM_HOURS * 3600e3 : null);
   if (!until) {
