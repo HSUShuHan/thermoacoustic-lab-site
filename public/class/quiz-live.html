@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>快問快答｜熱聲實驗室課堂系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="/class/class.css">
+<script src="/class/vendor/qrcode-generator-1.4.4.js"></script>
+<style>
+/* 投影用：字級跟著視窗放大 */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; max-width: none; width: 100%; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font: inherit; font-size: 16px; border: 1px solid var(--gray-300); background: #fff; color: var(--brand-800); padding: 8px 16px; border-radius: 2px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--brand-800); background: var(--brand-800); color: #fff; }
+.bar select { font-size: 16px; padding: 7px 8px; max-width: min(60vw, 720px); }
+.live { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.6fr); gap: 3vw; margin-top: 2vh; }
+.left { display: flex; flex-direction: column; gap: 1.5vh; min-width: 0; }
+.qr { background: #fff; border: 1px solid var(--gray-200); border-radius: 4px; padding: 1.2vh; width: min(40vh, 100%); }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr .u { text-align: center; font-family: var(--font-mono); font-size: clamp(13px, 1.8vh, 22px); color: var(--brand-800); margin-top: .5vh; }
+.title { font-family: var(--font-serif); color: var(--brand-800); font-size: clamp(20px, 3.4vh, 40px); line-height: 1.25; }
+.state { font-size: clamp(16px, 2.6vh, 30px); color: var(--gray-500); }
+.state.on { color: var(--ok); font-weight: 600; }
+.big { font-family: var(--font-serif); font-weight: 600; color: var(--brand-800); font-size: clamp(36px, 8vh, 96px); line-height: 1; }
+.big small { font-size: .4em; color: var(--gray-500); }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; }
+.controls .btn { font-size: 16px; padding: 10px 18px; }
+.qs { display: flex; flex-direction: column; gap: 2vh; min-width: 0; overflow-y: auto; }
+.qbox { border: 1px solid var(--gray-200); border-radius: 4px; padding: 1.4vh 1.4vw; }
+.qbox .stem { font-size: clamp(14px, 2.1vh, 24px); color: var(--gray-700); margin: 0 0 1vh; }
+.qbox .stem b { color: var(--brand-800); font-family: var(--font-mono); margin-right: 8px; }
+.row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 4.5em; align-items: center; gap: 1vw; margin: .5vh 0; font-size: clamp(13px, 1.9vh, 22px); }
+.row .o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gray-700); }
+.row .bar2 { height: clamp(14px, 2.4vh, 28px); background: var(--gray-100); border-radius: 2px; overflow: hidden; }
+.row .bar2 i { display: block; height: 100%; background: var(--brand-800); transition: width .3s ease-out; }
+.row .k { font-family: var(--font-mono); text-align: right; color: var(--gray-500); }
+.row.ans .o { color: var(--ok); font-weight: 600; }
+.row.ans .bar2 i { background: var(--ok); }
+.hidebars .row .bar2 i, .hidebars .row .k { visibility: hidden; }
+.qbox .meta { font-size: clamp(12px, 1.6vh, 18px); color: var(--gray-500); }
+@media (max-width: 760px) { .live { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body class="wide">
+<header class="top"><div class="wrap" style="max-width:none;padding-left:3vw;padding-right:3vw">
+  <a class="mark" href="/class/quiz-live.html">熱聲實驗室 · 快問快答</a>
+  <div class="who"><a href="/class/live.html" style="color:#fff">點名 →</a></div>
+</div></header>
+
+<main class="stage">
+  <section id="nologin" class="hidden" style="margin-top:6vh">
+    <h1>請先登入教室電腦</h1>
+    <p class="howto">到<a href="/class/live.html">點名投影頁</a>用手機掃 QR 登入（或用投影片封面的點名連結），再回到這一頁。</p>
+  </section>
+
+  <section id="app" class="hidden" style="display:flex;flex-direction:column;flex:1">
+    <div class="bar">
+      <div class="chips" id="courses"></div>
+      <select id="set"></select>
+      <button class="btn" id="start">開始作答</button>
+    </div>
+    <div id="idle" class="state" style="margin-top:6vh">選好題組後按「開始作答」。學生用手機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 點「快問快答」。</div>
+
+    <div id="live" class="live hidden">
+      <div class="left">
+        <div class="title" id="title"></div>
+        <div class="state" id="state"></div>
+        <div class="qr" id="qrbox"><div id="qr"></div><div class="u">thermoacoustictw.org/class/quiz</div></div>
+        <div>已作答<div class="big" id="answered">0<small> / 0</small></div></div>
+        <div class="controls" id="controls"></div>
+      </div>
+      <div class="qs" id="qs"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast" + (err ? " err" : "");
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.add("hidden"), 3500);
+}
+
+async function api(path, body) {
+  const res = await fetch("/api/class" + path, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || "發生錯誤"), { status: res.status });
+  return data;
+}
+
+function qrSvg(text) {
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+}
+
+let info = null, course = null, current = null, showBars = false, offset = 0, last = null;
+
+function pickDefaultCourse() {
+  const saved = sessionStorage.getItem("live-course");
+  if (saved && info.courses.some((c) => c.slug === saved)) return saved;
+  const t = new Date(Date.now() + 8 * 3600e3);
+  const today = info.courses.filter((c) => c.today);
+  if (today.length > 1) return t.getUTCHours() < 15 ? "dynamics" : "thermodynamics";
+  return (today[0] ?? info.courses[0]).slug;
+}
+
+async function loadSets() {
+  const { sets } = await api(`/quiz/sets?course=${course}`);
+  const groups = [...new Set(sets.map((s) => s.source))];
+  const day = (ms) => { const d = new Date(ms + 8 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+  // 預設選「還沒用過的第一組」
+  const next = sets.find((s) => !s.last_run) ?? sets[0];
+  $("#set").innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">${sets.filter((s) => s.source === g).map((s) =>
+    `<option value="${esc(s.id)}"${s.id === next?.id ? " selected" : ""}>${esc(s.title)}（${s.n} 題）${s.last_run ? ` · 已用 ${day(s.last_run)}` : ""}</option>`).join("")}</optgroup>`).join("");
+}
+
+function renderCourses() {
+  $("#courses").innerHTML = info.courses.map((c) => `<button class="chip" data-course="${c.slug}" aria-pressed="${c.slug === course}">${esc(c.name)}</button>`).join("");
+}
+
+function render(d) {
+  const r = d.run;
+  $("#idle").classList.add("hidden");
+  $("#live").classList.remove("hidden");
+  $("#title").textContent = r.title;
+  const left = r.closesAt - (Date.now() + offset);
+  $("#state").className = "state" + (r.open ? " on" : "");
+  $("#state").textContent = r.open ? `作答中 · 剩 ${mmss(left)}` : r.revealed ? "已公布答案" : "作答已結束";
+  $("#qrbox").classList.toggle("hidden", !r.open);
+  $("#answered").innerHTML = `${d.answered}<small> / ${d.total}</small>`;
+  $("#controls").innerHTML = r.open
+    ? `<button class="btn" data-act="close">結束作答</button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布" : "顯示分布"}</button>`
+    : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案</button>`}<button class="btn outline" data-act="reopen">重新開放</button><button class="btn outline" data-act="next">換下一組</button>`;
+  $("#qs").classList.toggle("hidebars", r.open && !showBars);
+  $("#qs").innerHTML = d.questions.map((q) => {
+    const sum = q.counts.reduce((a, b) => a + b, 0);
+    return `<div class="qbox"><p class="stem"><b>${q.n}.</b>${esc(q.stem)}</p>
+      ${q.options.map((o, i) => `<div class="row${q.answer === i ? " ans" : ""}"><span class="o">${esc(o)}</span>
+        <span class="bar2"><i style="width:${sum ? (100 * q.counts[i]) / sum : 0}%"></i></span><span class="k">${q.counts[i]}</span></div>`).join("")}
+      <div class="meta">${sum} 人作答${q.answer !== null ? ` · 答對 ${q.counts[q.answer]} 人（${sum ? Math.round((100 * q.counts[q.answer]) / sum) : 0}%）` : ""}</div></div>`;
+  }).join("");
+}
+
+async function refresh() {
+  let d;
+  try { d = current ? await api(`/quiz/live?id=${current}`) : await api(`/quiz/live?course=${course}`); } catch (e) {
+    if (e.status === 401) return boot();
+    return;
+  }
+  if (!d.run) { $("#live").classList.add("hidden"); $("#idle").classList.remove("hidden"); return; }
+  current = d.run.id;
+  offset = d.now - Date.now();
+  last = d;
+  render(d);
+}
+
+document.addEventListener("click", async (ev) => {
+  const chip = ev.target.closest("[data-course]");
+  if (chip) {
+    course = chip.dataset.course;
+    try { sessionStorage.setItem("live-course", course); } catch {}
+    current = null;
+    renderCourses(); await loadSets(); return refresh();
+  }
+  const act = ev.target.closest("[data-act]")?.dataset.act;
+  if (!act) return;
+  if (act === "bars") { showBars = !showBars; return last && render(last); }
+  if (act === "next") { current = null; last = null; $("#live").classList.add("hidden"); $("#idle").classList.remove("hidden"); return loadSets(); }
+  try { await api(`/quiz/${act}`, { id: current }); } catch (e) { return toast(e.message, true); }
+  if (act === "close") showBars = false;
+  refresh();
+});
+
+$("#start").onclick = async () => {
+  const set = $("#set").value;
+  if (!set) return;
+  try { const r = await api("/quiz/open", { set }); current = r.id; showBars = false; } catch (e) { return toast(e.message, true); }
+  refresh();
+};
+
+async function boot() {
+  let me;
+  try { me = await api("/me"); } catch { $("#nologin").classList.remove("hidden"); return; }
+  if (me.role === "student") { location.href = "/class/quiz"; return; }
+  $("#app").classList.remove("hidden");
+  info = await api("/attend/courses");
+  course = course ?? pickDefaultCourse();
+  renderCourses();
+  await loadSets();
+  $("#qr").innerHTML = qrSvg(`${location.origin}/class/quiz`);
+  await refresh();
+}
+
+boot();
+setInterval(() => { if (!document.hidden && info) refresh(); }, 2000);
+</script>
+</body>
+</html>

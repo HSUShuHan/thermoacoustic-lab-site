@@ -1,0 +1,185 @@
+// 快問快答（/api/class/quiz/*）。
+// 流程：老師在投影頁選一組題目按「開始作答」→ 學生手機作答（一組通常 3 題，截止前可改）→
+// 老師按「結束作答」→「公布答案」，投影顯示各選項人數與正解，學生手機顯示自己的對錯與得分。
+// 題目由 Zuvio 題庫 CSV 匯入（scripts/class-quiz-import.mjs）；分數＝答對題目的配分加總。
+import { fail, json, log } from "./util.mjs";
+
+const RUN_MINUTES = 30; // 忘了按結束時，開啟後 30 分鐘自動截止
+const LIVE_WINDOW = 6 * 3600e3; // 投影頁／學生頁接回 6 小時內最近一次作答
+
+const isOpen = (run, now = Date.now()) => run.opened_at <= now && now < run.closes_at;
+
+async function questions(env, setId) {
+  const { results } = await env.CLASS_DB.prepare("SELECT n, stem, options, answer, points FROM quiz_questions WHERE set_id = ? ORDER BY n").bind(setId).all();
+  return results.map((q) => ({ ...q, options: JSON.parse(q.options) }));
+}
+
+async function getRun(env, id) {
+  return env.CLASS_DB.prepare(
+    "SELECT q.*, s.title, s.source, c.name AS course_name FROM quiz_runs q JOIN quiz_sets s ON s.id = q.set_id JOIN courses c ON c.slug = q.course WHERE q.id = ?",
+  ).bind(Number(id)).first();
+}
+
+// ---------- 老師（教師帳號或教室電腦） ----------
+
+async function sets(env, url) {
+  const course = url.searchParams.get("course");
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT s.id, s.source, s.pos, s.title,
+            (SELECT COUNT(*) FROM quiz_questions q WHERE q.set_id = s.id) AS n,
+            (SELECT MAX(opened_at) FROM quiz_runs r WHERE r.set_id = s.id) AS last_run
+       FROM quiz_sets s WHERE s.course = ? ORDER BY s.source, s.pos`,
+  ).bind(course).all();
+  return json({ sets: results });
+}
+
+async function open(env, user, body) {
+  const set = await env.CLASS_DB.prepare("SELECT id, course, title FROM quiz_sets WHERE id = ?").bind(body?.set ?? "").first();
+  if (!set) return fail(404, "no-set", "沒有這組題目。");
+  const now = Date.now();
+  // 同一門課同時只開一組
+  await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, set.course, now).run();
+  const res = await env.CLASS_DB.prepare(
+    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by) VALUES (?, ?, ?, ?, ?)",
+  ).bind(set.course, set.id, now, now + RUN_MINUTES * 60e3, user.email).run();
+  await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}` });
+  return json({ id: res.meta.last_row_id });
+}
+
+async function live(env, url) {
+  let id = url.searchParams.get("id");
+  if (!id) {
+    const last = await env.CLASS_DB.prepare("SELECT id FROM quiz_runs WHERE course = ? AND opened_at > ? ORDER BY id DESC LIMIT 1")
+      .bind(url.searchParams.get("course"), Date.now() - LIVE_WINDOW).first();
+    if (!last) return json({ run: null });
+    id = last.id;
+  }
+  const run = await getRun(env, id);
+  if (!run) return fail(404, "no-run", "沒有這次作答。");
+  const qs = await questions(env, run.set_id);
+  const { results: counts } = await env.CLASS_DB.prepare("SELECT n, choice, COUNT(*) AS k FROM quiz_answers WHERE run = ? GROUP BY n, choice").bind(run.id).all();
+  const who = await env.CLASS_DB.prepare("SELECT COUNT(DISTINCT sid) AS k FROM quiz_answers WHERE run = ?").bind(run.id).first();
+  const total = await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM roster WHERE course = ? AND status = 'active'").bind(run.course).first();
+  const now = Date.now();
+  return json({
+    now,
+    run: { id: run.id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed) },
+    answered: who.k,
+    total: total.k,
+    // 公布前不送正解，避免投影畫面提前露出
+    questions: qs.map((q) => ({
+      n: q.n, stem: q.stem, options: q.options, points: q.points,
+      answer: run.revealed ? q.answer : null,
+      counts: q.options.map((_, i) => counts.find((c) => c.n === q.n && c.choice === i)?.k ?? 0),
+    })),
+  });
+}
+
+async function setState(env, user, body, what) {
+  const run = await getRun(env, body?.id);
+  if (!run) return fail(404, "no-run", "沒有這次作答。");
+  const now = Date.now();
+  if (what === "close") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?) WHERE id = ?").bind(now, run.id).run();
+  if (what === "reopen") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + RUN_MINUTES * 60e3, run.id).run();
+  if (what === "reveal") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?), revealed = 1 WHERE id = ?").bind(now, run.id).run();
+  await log(env, user.email, `quiz-${what}`, { course: run.course, detail: `#${run.id} ${run.title}` });
+  return json({ ok: true });
+}
+
+// 每位同學每次作答的得分（教師後台匯出）
+async function exportCsv(env, url) {
+  const course = url.searchParams.get("course");
+  const { results: runs } = await env.CLASS_DB.prepare(
+    `SELECT q.id, q.opened_at, s.title, (SELECT SUM(points) FROM quiz_questions x WHERE x.set_id = q.set_id) AS full
+       FROM quiz_runs q JOIN quiz_sets s ON s.id = q.set_id WHERE q.course = ? ORDER BY q.id`,
+  ).bind(course).all();
+  const { results: roster } = await env.CLASS_DB.prepare("SELECT sid, name, klass FROM roster WHERE course = ? AND status = 'active' ORDER BY sid").bind(course).all();
+  const { results: scores } = await env.CLASS_DB.prepare(
+    `SELECT a.run, a.sid, SUM(CASE WHEN a.choice = x.answer THEN x.points ELSE 0 END) AS score
+       FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n
+      WHERE q.course = ? GROUP BY a.run, a.sid`,
+  ).bind(course).all();
+  const esc = (v) => (/[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
+  const day = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
+  const lines = [["學號", "姓名", "班級", ...runs.map((r) => `${day(r.opened_at)} ${r.title}（滿分 ${r.full}）`), "作答次數", "總分"].map(esc).join(",")];
+  for (const s of roster) {
+    const mine = runs.map((r) => scores.find((x) => x.run === r.id && x.sid === s.sid)?.score ?? "");
+    const done = mine.filter((v) => v !== "");
+    lines.push([s.sid, s.name, s.klass, ...mine, done.length, done.reduce((a, b) => a + b, 0)].map(esc).join(","));
+  }
+  return new Response("﻿" + lines.join("\r\n"), {
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="quiz-${course}.csv"` },
+  });
+}
+
+// ---------- 學生 ----------
+
+// 修的課中最近 6 小時內的作答：進行中可作答；已公布則顯示對錯
+async function current(env, user) {
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT q.id FROM quiz_runs q JOIN roster r ON r.course = q.course AND r.sid = ? AND r.status = 'active'
+      WHERE q.opened_at > ? ORDER BY q.id DESC`,
+  ).bind(user.sid, Date.now() - LIVE_WINDOW).all();
+  const now = Date.now();
+  const out = [];
+  const seen = new Set();
+  for (const { id } of results) {
+    const run = await getRun(env, id);
+    if (seen.has(run.course)) continue; // 每門課只看最近一次
+    seen.add(run.course);
+    const qs = await questions(env, run.set_id);
+    const { results: mine } = await env.CLASS_DB.prepare("SELECT n, choice FROM quiz_answers WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
+    const pick = (n) => mine.find((m) => m.n === n)?.choice ?? null;
+    out.push({
+      id: run.id, course: run.course, courseName: run.course_name, title: run.title,
+      open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
+      questions: qs.map((q) => ({ n: q.n, stem: q.stem, options: q.options, points: q.points, mine: pick(q.n), answer: run.revealed ? q.answer : null })),
+      score: run.revealed ? qs.reduce((s, q) => s + (pick(q.n) === q.answer ? q.points : 0), 0) : null,
+      full: qs.reduce((s, q) => s + q.points, 0),
+    });
+  }
+  return json({ now, runs: out });
+}
+
+async function answer(env, user, body) {
+  const run = await getRun(env, body?.run);
+  if (!run) return fail(404, "no-run", "沒有這次作答。");
+  const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
+  if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
+  const q = await env.CLASS_DB.prepare("SELECT options FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
+  const choice = Number(body?.choice);
+  if (!q || !(Number.isInteger(choice) && choice >= 0 && choice < JSON.parse(q.options).length)) return fail(400, "bad-choice", "選項不正確。");
+  await env.CLASS_DB.prepare(
+    "INSERT INTO quiz_answers (run, sid, n, choice, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(run, sid, n) DO UPDATE SET choice = excluded.choice, at = excluded.at",
+  ).bind(run.id, user.sid, Number(body.n), choice, Date.now()).run();
+  return json({ ok: true });
+}
+
+// ---------- 路由 ----------
+
+export async function handleQuiz(request, env, url, user, body, path) {
+  const method = request.method;
+  const staff = user.role === "teacher" || user.role === "classroom";
+  if (user.role === "student") {
+    if (path === "/quiz/current" && method === "GET") return current(env, user);
+    if (path === "/quiz/answer" && method === "POST") return answer(env, user, body);
+  }
+  if (staff && user.course) {
+    // 投影片連結登入的課堂模式只能操作那一門課
+    const id = body?.id ?? url.searchParams.get("id");
+    const setCourse = body?.set ? (await env.CLASS_DB.prepare("SELECT course FROM quiz_sets WHERE id = ?").bind(body.set).first())?.course : null;
+    const course = id ? (await getRun(env, id))?.course : setCourse ?? url.searchParams.get("course");
+    if (course && course !== user.course) return fail(403, "other-course", "這台電腦是用另一門課的投影片連結登入的，只能操作那門課。");
+  }
+  if (staff) {
+    if (path === "/quiz/sets" && method === "GET") return sets(env, url);
+    if (path === "/quiz/open" && method === "POST") return open(env, user, body);
+    if (path === "/quiz/live" && method === "GET") return live(env, url);
+    if (path === "/quiz/close" && method === "POST") return setState(env, user, body, "close");
+    if (path === "/quiz/reopen" && method === "POST") return setState(env, user, body, "reopen");
+    if (path === "/quiz/reveal" && method === "POST") return setState(env, user, body, "reveal");
+  }
+  if (user.role === "teacher" && path === "/quiz/export.csv" && method === "GET") return exportCsv(env, url);
+  return null;
+}

@@ -239,6 +239,9 @@ function renderAttend() {
     <h2>出席紀錄</h2>
     <p class="muted small">直接改下拉選單就會儲存。「待確認」是定位失敗或距離太遠但現場碼正確的同學。滑鼠停在格子上可看距離與精度。點名加分規則未定，這裡只記錄出席。
       <a href="/api/class/attend/export.csv?course=${course}">下載出席表 CSV</a> · <a href="/api/class/attend/records.csv?course=${course}">下載明細（含座標，查證用）</a></p>
+    <h2>快問快答</h2>
+    <p class="muted small">上課時在<a href="/class/quiz-live.html">快問快答投影頁</a>選題組開始作答；每位同學每次的得分可以下載：
+      <a href="/api/class/quiz/export.csv?course=${course}">下載快問快答成績 CSV</a></p>
     ${d.calls.length ? `<div class="scroll"><table>
       <thead><tr><th>學號</th><th>姓名</th>${d.calls.map((c) => `<th title="${esc(c.room_name ?? "未指定教室")} · ${esc(c.opened_by)}">${md(c.opened_at)}<br><span class="muted">${hm(c.opened_at)} · ${callPresent(c)} 人</span><br><span class="muted">${esc(c.room_name ?? "未指定教室")}</span>
         <br><button class="btn sm danger" style="padding:0 6px;font-size:11px;margin-top:2px" data-delcall="${c.id}" data-label="${md(c.opened_at)} ${hm(c.opened_at)}">刪除</button></th>`).join("")}<th>出席</th></tr></thead>

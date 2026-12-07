@@ -182,8 +182,19 @@ async function load() {
   $("#logout").onclick = async () => { await api("/auth/logout", {}); location.href = "/class/"; };
   const app = $("#app");
   app.classList.remove("hidden");
-  app.innerHTML = `<div id="rollcall"></div><h1>${L("實驗作業選題", "Lab Assignment Topics")}</h1><p class="sub">${L(`${esc(state.name)}，你好。`, `Hello, ${esc(state.name)}.`)}</p>` + state.courses.map(renderCourse).join("");
+  app.innerHTML = `<div id="quizcard"></div><div id="rollcall"></div><h1>${L("實驗作業選題", "Lab Assignment Topics")}</h1><p class="sub">${L(`${esc(state.name)}，你好。`, `Hello, ${esc(state.name)}.`)}</p>` + state.courses.map(renderCourse).join("");
   loadRollCall();
+  loadQuiz();
+}
+
+// 快問快答進行中時在最上方顯示作答入口
+async function loadQuiz() {
+  let d;
+  try { d = await api("/quiz/current"); } catch { return; }
+  const box = $("#quizcard");
+  if (!box) return;
+  box.innerHTML = d.runs.filter((r) => r.open).map((r) => `<div class="card mine"><h3 style="margin:0 0 8px">${L(`${esc(r.courseName)} 快問快答進行中`, `${esc(COURSE_EN[r.course] ?? r.courseName)}: quiz in progress`)}</h3>
+    <a class="btn lg" style="display:block;text-align:center;text-decoration:none" href="/class/quiz">${L("作答", "Answer")}</a></div>`).join("");
 }
 
 // 正在點名時在最上方顯示簽到入口

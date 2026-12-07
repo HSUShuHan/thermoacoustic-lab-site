@@ -1,4 +1,4 @@
-// 課堂互動系統 API（/api/class/*）。目前功能：學校 Google 登入、實驗作業選題、教師後台、點名（attend.mjs）。
+// 課堂互動系統 API（/api/class/*）。目前功能：學校 Google 登入、實驗作業選題、教師後台、點名（attend.mjs）、快問快答（quiz.mjs）。
 // 身分：學生以學校 Google 帳號登入（格式見 studentId），學號比對 D1 名冊；教師 email 列在 TEACHER_EMAILS。
 // 教室電腦用「課堂模式」（role = classroom）：老師手機掃螢幕上的 QR 核准，或在電腦上用 Google 登入；
 // 只能操作點名，看不到成績與匯出，關閉瀏覽器即失效，最長 3 小時，可從後台遠端登出。
@@ -7,6 +7,7 @@
 import { CAPACITY, findTopic, paramFor, topicList } from "./topics.mjs";
 import { DAY, cookies, fail, json, log, randomToken, redirect, setCookie, sha256 } from "./util.mjs";
 import { handleAttend } from "./attend.mjs";
+import { handleQuiz } from "./quiz.mjs";
 
 const COOKIE = "cls";
 const STATE_COOKIE = "cls_state";
@@ -562,6 +563,10 @@ export async function handleClassApi(request, env, url) {
   if (path === "/me" && method === "GET") return me(env, user);
   if (path.startsWith("/attend/") || path.startsWith("/rooms/")) {
     const res = await handleAttend(request, env, url, user, body, path);
+    if (res) return res;
+  }
+  if (path.startsWith("/quiz/")) {
+    const res = await handleQuiz(request, env, url, user, body, path);
     if (res) return res;
   }
   if (user.role === "student") {
