@@ -169,7 +169,7 @@ async function saveWhy(run, n) {
   if (!q || q.mine === null || !drafts.has(k)) return;
   const text = drafts.get(k).trim().slice(0, 300);
   const t = typing.get(k);
-  await api("/quiz/answer", { run, n, choice: q.mine, reason: text, typing: t ? { n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
+  await api("/quiz/answer", { run, n, choice: q.mine, reason: text, typing: t ? { t0: Math.round(t.t0 + offset), n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
   q.myReason = text;
   drafts.delete(k);
   sig = JSON.stringify(state.runs);
@@ -397,6 +397,16 @@ function subMsg(r, sent = false) {
   return n ? `<span class="muted">${T(`已作答 ${n}/${N}（點選項會自動儲存）`, `${n}/${N} answered (saved automatically)`)}</span>` : "";
 }
 
+// 自己的離開頁面紀錄：次數、總時間與每次的時間（老師看到的是同一份）
+function awayNote(r) {
+  if (!r.away?.leaves) return "";
+  const hms = (ms) => new Date(ms).toLocaleTimeString("zh-TW", { hour12: false });
+  const list = (r.away.log ?? []).map(([l, b]) => `${hms(l)} · ${b ? `${Math.max(1, Math.round((b - l) / 1000))} 秒` : "…"}`).join("　");
+  return `<div class="note warn">${L(`你在這次作答中離開頁面 ${r.away.leaves} 次${r.away.ms ? `，共 ${Math.round(r.away.ms / 1000)} 秒` : ""}。老師看得到這份紀錄。`,
+    `You left this page ${r.away.leaves} time(s)${r.away.ms ? `, ${Math.round(r.away.ms / 1000)} s in total` : ""} during this quiz. The instructor can see this record.`)}
+    ${list ? `<div class="small" style="margin-top:4px;font-family:var(--font-mono)">${list}</div>` : ""}</div>`;
+}
+
 function render() {
   const runs = state.runs;
   if (!runs.length) {
@@ -421,7 +431,7 @@ function render() {
       ${q.reason === 2 ? drawBox(r, q) : q.reason ? whyBox(r, q) : ""}
     </div>`).join("");
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
-      <p class="sub">${esc(r.title)}</p>${status}
+      <p class="sub">${esc(r.title)}</p>${status}${awayNote(r)}
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
       ${r.open ? `<p class="muted small">${L("作答期間請留在這個頁面：離開頁面（切換 App 或分頁）的次數與時間會記錄下來，理由欄的輸入過程也會記錄。老師看得到。", "Stay on this page while answering: the number of times and how long you leave it (switching apps or tabs) are recorded, as is how you type in the reason field, and both are visible to the instructor.")}</p>` : ""}
       <div class="card">${qs}</div>

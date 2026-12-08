@@ -221,12 +221,29 @@ function awayTable(rows) {
   if (!rows.length) return '<p class="muted">還沒有紀錄。</p>';
   const TZ8 = 8 * 3600e3;
   const when = (ms) => new Date(ms + TZ8).toISOString().slice(5, 16).replace("-", "/").replace("T", " ");
+  const hms = (ms) => new Date(ms + TZ8).toISOString().slice(11, 19);
   const runs = [...new Set(rows.map((r) => r.run))].slice(0, 12);
-  return `<div class="scroll"><table><thead><tr><th>時間</th><th>題組</th><th>學號</th><th>姓名</th><th>離開次數</th><th>離開時間</th><th>已答題數</th></tr></thead><tbody>
+  // 時間軸：整條是這次作答的時間；紅色＝離開頁面，藍線＝該題最後作答，橘線＝理由欄一次貼入
+  const line = (r) => {
+    const t0 = r.opened_at, t1 = Math.max(r.closes_at, ...r.log.map((e) => e[1] ?? e[0]), ...r.answers.map((a) => a.at)), span = Math.max(1, t1 - t0);
+    const pct = (t) => Math.min(100, Math.max(0, (100 * (t - t0)) / span));
+    const ev = [
+      ...r.log.map(([l, b]) => ({ t: l, text: `${hms(l)} 離開${b ? ` ${Math.max(1, Math.round((b - l) / 1000))} 秒` : "（沒記到回來）"}` })),
+      ...r.answers.map((a) => ({ t: a.at, text: `${hms(a.at)} 第 ${a.n} 題答 ${a.label}` })),
+      ...r.answers.filter((a) => a.bulkAt).map((a) => ({ t: a.bulkAt, text: `${hms(a.bulkAt)} 第 ${a.n} 題理由一次輸入 ${a.bulk} 字` })),
+    ].sort((x, y) => x.t - y.t);
+    return `<div style="position:relative;height:14px;background:var(--gray-100);border-radius:2px;min-width:220px" title="${hms(t0)} – ${hms(t1)}">
+      ${r.log.map(([l, b]) => `<i style="position:absolute;top:0;bottom:0;left:${pct(l)}%;width:${Math.max(0.8, pct(b ?? l) - pct(l))}%;background:var(--accent-600)"></i>`).join("")}
+      ${r.answers.map((a) => `<i style="position:absolute;top:-2px;bottom:-2px;left:${pct(a.at)}%;width:2px;background:var(--brand-800)"></i>`).join("")}
+      ${r.answers.filter((a) => a.bulkAt).map((a) => `<i style="position:absolute;top:-2px;bottom:-2px;left:${pct(a.bulkAt)}%;width:3px;background:#c2410c"></i>`).join("")}
+    </div><div class="small muted" style="margin-top:3px">${ev.map((e) => esc(e.text)).join(" → ") || "（舊紀錄，沒有時間點）"}</div>`;
+  };
+  return `<p class="muted small">時間軸：整條是這次作答的時間，<span style="color:var(--accent-600)">■</span> 離開頁面、<span style="color:var(--brand-800)">┃</span> 該題最後一次作答、<span style="color:#c2410c">┃</span> 理由欄一次貼入。</p>
+  <div class="scroll"><table><thead><tr><th>時間</th><th>題組</th><th>學號</th><th>姓名</th><th>離開</th><th style="width:45%">時間軸</th></tr></thead><tbody>
     ${runs.map((id) => { const g = rows.filter((r) => r.run === id); return g.map((r, i) => `<tr>
       ${i ? "" : `<td class="num small" rowspan="${g.length}">${when(r.opened_at)}</td><td class="small" rowspan="${g.length}">${esc(r.title)}<br><span class="muted">${g.length} 人</span></td>`}
-      <td class="num">${esc(r.sid)}</td><td style="white-space:nowrap">${esc(r.name ?? "")}</td><td class="num">${r.leaves}</td>
-      <td class="num">${r.away_ms ? `${Math.round(r.away_ms / 1000)} 秒` : "（未回到頁面）"}</td><td class="num">${r.answered}</td></tr>`).join(""); }).join("")}
+      <td class="num">${esc(r.sid)}</td><td style="white-space:nowrap">${esc(r.name ?? "")}</td>
+      <td class="num" style="white-space:nowrap">${r.leaves} 次<br>${r.away_ms ? `${Math.round(r.away_ms / 1000)} 秒` : "—"}</td><td>${line(r)}</td></tr>`).join(""); }).join("")}
   </tbody></table></div>`;
 }
 

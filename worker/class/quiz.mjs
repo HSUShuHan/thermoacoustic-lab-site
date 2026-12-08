@@ -51,7 +51,7 @@ function cleanTyping(t) {
   if (!t || typeof t !== "object") return null;
   const int = (v, hi) => Math.min(hi, Math.max(0, Math.round(Number(v) || 0)));
   const log = Array.isArray(t.log) ? t.log.slice(0, 600).map((e) => [int(e?.[0], 36e5), int(e?.[1], 2000)]) : [];
-  return JSON.stringify({ n: int(t.n, 1e5), max: int(t.max, 2000), ms: int(t.ms, 36e5), log });
+  return JSON.stringify({ t0: int(t.t0, 1e14), n: int(t.n, 1e5), max: int(t.max, 2000), ms: int(t.ms, 36e5), log });
 }
 
 // 投影頁的理由不照學號順序排，避免從順序猜出是誰
@@ -218,9 +218,13 @@ async function current(env, user) {
     const { results: mine } = await env.CLASS_DB.prepare("SELECT n, choice, num, reason FROM quiz_answers WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
     const got = (n) => mine.find((m) => m.n === n) ?? null;
     const { results: imgs } = await env.CLASS_DB.prepare("SELECT n, kind, at FROM quiz_images WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
+    const aw = await env.CLASS_DB.prepare("SELECT leaves, away_ms, log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
+    let awLog = [];
+    try { awLog = JSON.parse(aw?.log ?? "[]"); } catch {}
     out.push({
       id: run.id, course: run.course, courseName: run.course_name, title: run.title,
       open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
+      away: aw ? { leaves: aw.leaves, ms: aw.away_ms, log: awLog } : null, // 自己的離開頁面紀錄（學生也看得到）
       questions: qs.map((q) => ({
         ...pub(q, run),
         mine: q.kind === "num" ? got(q.n)?.num ?? null : got(q.n)?.choice ?? null,
@@ -323,15 +327,23 @@ async function away(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   const now = Date.now();
+  // log：每次離開的 [離開時間, 回來時間]，供時間軸使用
+  const row = await env.CLASS_DB.prepare("SELECT log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
+  let lg = [];
+  try { lg = JSON.parse(row?.log ?? "[]"); } catch {}
   if (body?.event === "leave") {
     if (!isOpen(run, now)) return json({ ok: true });
+    if (lg.length < 200) lg.push([now, null]);
     await env.CLASS_DB.prepare(
-      "INSERT INTO quiz_away (run, sid, leaves, away_ms, last_at) VALUES (?, ?, 1, 0, ?) ON CONFLICT(run, sid) DO UPDATE SET leaves = leaves + 1, last_at = excluded.last_at",
-    ).bind(run.id, user.sid, now).run();
+      `INSERT INTO quiz_away (run, sid, leaves, away_ms, last_at, log) VALUES (?, ?, 1, 0, ?, ?)
+         ON CONFLICT(run, sid) DO UPDATE SET leaves = leaves + 1, last_at = excluded.last_at, log = excluded.log`,
+    ).bind(run.id, user.sid, now, JSON.stringify(lg)).run();
   } else if (body?.event === "back") {
     // 只累加到已有的離開紀錄上；時間不超過這次作答的長度
     const ms = Math.round(Math.min(Math.max(Number(body?.ms) || 0, 0), run.closes_at - run.opened_at));
-    await env.CLASS_DB.prepare("UPDATE quiz_away SET away_ms = away_ms + ? WHERE run = ? AND sid = ?").bind(ms, run.id, user.sid).run();
+    const open = lg.findLast?.((e) => e[1] === null);
+    if (open) open[1] = open[0] + ms;
+    await env.CLASS_DB.prepare("UPDATE quiz_away SET away_ms = away_ms + ?, log = ? WHERE run = ? AND sid = ?").bind(ms, JSON.stringify(lg), run.id, user.sid).run();
   }
   return json({ ok: true });
 }
@@ -362,12 +374,33 @@ async function reasonsCsv(env, url) {
 // 教師後台：最近的離開頁面紀錄（依作答分組）
 async function awayReport(env, url) {
   const { results } = await env.CLASS_DB.prepare(
-    `SELECT q.id AS run, q.opened_at, s.title, a.sid, r.name, a.leaves, a.away_ms,
+    `SELECT q.id AS run, q.opened_at, q.closes_at, s.title, a.sid, r.name, a.leaves, a.away_ms, a.log,
             (SELECT COUNT(*) FROM quiz_answers x WHERE x.run = a.run AND x.sid = a.sid) AS answered
        FROM quiz_away a JOIN quiz_runs q ON q.id = a.run JOIN quiz_sets s ON s.id = q.set_id
        LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
       WHERE q.course = ? ORDER BY q.id DESC, a.away_ms DESC, a.leaves DESC LIMIT 400`,
   ).bind(url.searchParams.get("course")).all();
+  // 時間軸：離開／回來的時間，加上這位同學各題最後作答的時間與一次貼入的時間
+  const ids = [...new Set(results.map((r) => r.run))].slice(0, 30);
+  const { results: ans } = ids.length
+    ? await env.CLASS_DB.prepare(`SELECT run, sid, n, choice, num, at, reason, typing FROM quiz_answers WHERE run IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()
+    : { results: [] };
+  for (const r of results) {
+    try { r.log = JSON.parse(r.log ?? "[]"); } catch { r.log = []; }
+    r.answers = ans.filter((a) => a.run === r.run && a.sid === r.sid).map((a) => {
+      const t = typingInfo(a.reason, a.typing);
+      let bulkAt = null;
+      if (t?.flag) {
+        try {
+          const ty = JSON.parse(a.typing);
+          let prev = 0, best = null, jump = 0;
+          for (const [ms, len] of ty.log ?? []) { if (len - prev > jump) { jump = len - prev; best = ms; } prev = len; }
+          if (ty.t0 && best !== null) bulkAt = ty.t0 + best;
+        } catch {}
+      }
+      return { n: a.n, at: a.at, label: a.choice >= 0 ? "ABCDE"[a.choice] : String(a.num), bulk: t?.flag ? t.max : null, bulkAt };
+    });
+  }
   // 理由欄疑似一次貼入（或語音輸入）的紀錄
   const { results: ty } = await env.CLASS_DB.prepare(
     `SELECT q.opened_at, s.title, a.sid, r.name, a.reason, a.typing
