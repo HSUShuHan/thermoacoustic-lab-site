@@ -213,5 +213,7 @@ try {
 }
 </script>
 </body></html>`;
-publish({ root, semester, out, ext: ".pdf.enc", html, enc, password });
+// --page-title／--instructions：覆寫密碼頁的標題與提示文字（未給則用課程教材的預設值）
+publish({ root, semester, out, ext: ".pdf.enc", html, enc, password,
+  templateTitle: opt("page-title") ?? undefined, templateInstructions: opt("instructions") ?? undefined });
 console.log(`✓ public/slides/${semester}/${out}.html ＋ ${out}.pdf.enc（${basename(pdfPath)}，${(pdf.length / 1e6).toFixed(1)} MB，已加密）`);
