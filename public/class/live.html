@@ -317,7 +317,9 @@ async function loadCourses() {
   renderSetup();
 }
 
+let reqSeq = 0;
 async function refresh() {
+  const asked = current, askedCourse = course, seq = ++reqSeq;
   let d;
   try {
     d = current ? await api(`/attend/live?id=${current}`) : await api(`/attend/live?course=${course}`);
@@ -325,6 +327,8 @@ async function refresh() {
     if (e.status === 401) return boot();
     return;
   }
+  // 等回應時已經開了新的點名、換了課程，或又送出更新的查詢：這份是舊資料，丟掉（否則畫面會被拉回上一次點名）
+  if (seq !== reqSeq || asked !== current || askedCourse !== course) return;
   if (!d.rollCall) { showIdle(); return; }
   current = d.rollCall.id;
   offset = d.now - Date.now();

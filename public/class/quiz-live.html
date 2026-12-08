@@ -246,13 +246,18 @@ function render(d) {
   if (html !== lastHtml) { lastHtml = html; $("#qs").innerHTML = html; tex($("#qs")); }
 }
 
+let reqSeq = 0;
 async function refresh() {
   if (previewing) return;
+  const asked = current, seq = ++reqSeq;
   let d;
   try { d = current ? await api(`/quiz/live?id=${current}`) : await api(`/quiz/live?course=${course}`); } catch (e) {
     if (e.status === 401) return boot();
     return;
   }
+  // 等回應的時候已經開了新的一輪、換了題組，或又送出更新的查詢：這份是舊資料，丟掉
+  // （不丟的話，晚到的舊回應會把畫面拉回上一輪，看起來像「按開始作答沒反應」）
+  if (seq !== reqSeq || asked !== current || previewing) return;
   if (!d.run) { $("#live").classList.add("hidden"); $("#idle").classList.remove("hidden"); return; }
   current = d.run.id;
   offset = d.now - Date.now();
@@ -266,7 +271,7 @@ document.addEventListener("click", async (ev) => {
     course = chip.dataset.course;
     try { sessionStorage.setItem("live-course", course); } catch {}
     current = null; previewing = false;
-    renderCourses(); await loadSets(); return refresh();
+    renderCourses(); await loadSets(); await refresh(); return syncSet();
   }
   const act = ev.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
@@ -322,6 +327,12 @@ $("#min-num").oninput = () => { if ($("#min-num").value !== "") setMinutes(minut
 $("#min-num").onblur = () => setMinutes(minutes());
 try { const saved = Number(localStorage.getItem("quiz-minutes")); if (saved > 0) setMinutes(Math.min(60, Math.max(0.5, saved))); } catch {}
 
+// 下拉選單對齊畫面上顯示的那一輪（剛進頁面或換課程時）
+function syncSet() {
+  const id = last?.run?.setId;
+  if (id && [...$("#set").options].some((o) => o.value === id)) $("#set").value = id;
+}
+
 async function startSet(set) {
   if (!set) return;
   try { const r = await api("/quiz/open", { set, minutes: minutes(), reasonMode: $("#why-mode").value === "" ? null : Number($("#why-mode").value) }); current = r.id; showBars = false; showWhy = false; previewing = false; } catch (e) { return toast(e.message, true); }
@@ -348,6 +359,7 @@ async function boot() {
     else return showPreview(linked);
   }
   await refresh();
+  syncSet();
 }
 
 boot();
