@@ -13,6 +13,9 @@ const runMs = (v) => {
   const m = Number(v);
   return (Number.isFinite(m) && m > 0 ? Math.min(MAX_MINUTES, Math.max(0.5, m)) : DEFAULT_MINUTES) * 60e3;
 };
+// 老師試答：老師用自己的帳號在手機上走一遍學生的流程。答案以這個代號存，會出現在投影頁的統計裡；
+// 不在名單內，所以不會進成績 CSV。
+const TEST_SID = "老師試答";
 const LIVE_WINDOW = 6 * 3600e3; // 投影頁／學生頁接回 6 小時內最近一次作答
 
 const isOpen = (run, now = Date.now()) => run.opened_at <= now && now < run.closes_at;
@@ -197,10 +200,13 @@ async function exportCsv(env, url) {
 
 // 修的課中最近 6 小時內的作答：進行中可作答；已公布則顯示對錯
 async function current(env, user) {
-  const { results } = await env.CLASS_DB.prepare(
-    `SELECT q.id FROM quiz_runs q JOIN roster r ON r.course = q.course AND r.sid = ? AND r.status = 'active'
-      WHERE q.opened_at > ? ORDER BY q.id DESC`,
-  ).bind(user.sid, Date.now() - LIVE_WINDOW).all();
+  const since = Date.now() - LIVE_WINDOW;
+  const { results } = user.tester
+    ? await env.CLASS_DB.prepare("SELECT id FROM quiz_runs WHERE opened_at > ? ORDER BY id DESC").bind(since).all()
+    : await env.CLASS_DB.prepare(
+      `SELECT q.id FROM quiz_runs q JOIN roster r ON r.course = q.course AND r.sid = ? AND r.status = 'active'
+        WHERE q.opened_at > ? ORDER BY q.id DESC`,
+    ).bind(user.sid, since).all();
   const now = Date.now();
   const out = [];
   const seen = new Set();
@@ -235,7 +241,7 @@ async function answer(env, user, body) {
   const run = await getRun(env, body?.run);
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
-  if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
   const q = await env.CLASS_DB.prepare("SELECT options, kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
   if (!q) return fail(400, "bad-choice", "選項不正確。");
@@ -263,7 +269,7 @@ async function saveImage(env, user, body) {
   const run = await getRun(env, body?.run);
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
-  if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
   const n = Number(body?.n);
   const q = await env.CLASS_DB.prepare("SELECT kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, n).first();
@@ -284,12 +290,12 @@ async function saveImage(env, user, body) {
 }
 
 // 讀圖片：學生只能看自己的（run＋n）；老師與教室電腦用圖片編號（img）
-async function getImage(env, user, url) {
+async function getImage(env, user, url, who) {
   const staff = user.role === "teacher" || user.role === "classroom";
   const row = staff && url.searchParams.get("img")
     ? await env.CLASS_DB.prepare("SELECT i.mime, i.data, q.course FROM quiz_images i JOIN quiz_runs q ON q.id = i.run WHERE i.rowid = ?").bind(Number(url.searchParams.get("img"))).first()
-    : user.role === "student"
-      ? await env.CLASS_DB.prepare("SELECT mime, data FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(Number(url.searchParams.get("run")), user.sid, Number(url.searchParams.get("n"))).first()
+    : who
+      ? await env.CLASS_DB.prepare("SELECT mime, data FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(Number(url.searchParams.get("run")), who.sid, Number(url.searchParams.get("n"))).first()
       : null;
   if (!row || (user.course && row.course !== user.course)) return fail(404, "no-image", "沒有這張圖。");
   const bin = atob(row.data);
@@ -315,7 +321,7 @@ async function away(env, user, body) {
   const run = await getRun(env, body?.run);
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
-  if (!enrolled) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   const now = Date.now();
   if (body?.event === "leave") {
     if (!isOpen(run, now)) return json({ ok: true });
@@ -378,11 +384,13 @@ async function awayReport(env, url) {
 export async function handleQuiz(request, env, url, user, body, path) {
   const method = request.method;
   const staff = user.role === "teacher" || user.role === "classroom";
-  if (user.role === "student") {
-    if (path === "/quiz/current" && method === "GET") return current(env, user);
-    if (path === "/quiz/answer" && method === "POST") return answer(env, user, body);
-    if (path === "/quiz/away" && method === "POST") return away(env, user, body);
-    if (path === "/quiz/image" && method === "POST") return saveImage(env, user, body);
+  // 作答者：學生本人，或老師試答（用代號）
+  const who = user.role === "student" ? user : user.role === "teacher" ? { ...user, sid: TEST_SID, tester: true } : null;
+  if (who) {
+    if (path === "/quiz/current" && method === "GET") return current(env, who);
+    if (path === "/quiz/answer" && method === "POST") return answer(env, who, body);
+    if (path === "/quiz/away" && method === "POST") return away(env, who, body);
+    if (path === "/quiz/image" && method === "POST") return saveImage(env, who, body);
   }
   if (staff && user.course) {
     // 投影片連結登入的課堂模式只能操作那一門課
@@ -405,6 +413,6 @@ export async function handleQuiz(request, env, url, user, body, path) {
   if (user.role === "teacher" && path === "/quiz/away" && method === "GET") return awayReport(env, url);
   if (user.role === "teacher" && path === "/quiz/reasons.csv" && method === "GET") return reasonsCsv(env, url);
   if (user.role === "teacher" && path === "/quiz/images" && method === "GET") return imageList(env, url);
-  if (path === "/quiz/image" && method === "GET") return getImage(env, user, url);
+  if (path === "/quiz/image" && method === "GET") return getImage(env, user, url, who);
   return null;
 }

@@ -78,6 +78,8 @@ html:not(.x) body p.l-en { margin-top: -8px; }
     <p><button class="btn lg" id="login"><span class="l-zh">使用學校 Google 帳號登入</span><span class="l-en">Sign in with school Google account</span></button></p>
   </section>
 
+  <div id="testnote" class="note hidden">老師試答模式：這裡看到的就是學生的作答頁。你的答案會以「老師試答」出現在投影頁的統計和理由裡，但不會進成績。
+    要開題請在電腦打開<a href="/class/quiz-live.html">快問快答投影頁</a>。</div>
   <section id="app" class="hidden"></section>
   <p class="small"><a href="/class/"><span class="l-zh">回課堂系統首頁</span><span class="l-en">Back to the class portal</span></a></p>
 </main>
@@ -492,8 +494,12 @@ document.addEventListener("visibilitychange", () => {
 (async () => {
   let me;
   try { me = await api("/me"); } catch { showGuest(); return; }
-  if (me.role !== "student") { location.href = "/class/quiz-live.html"; return; }
-  $("#who").textContent = `${me.name} ${me.sid}`;
+  if (me.role === "classroom") { location.href = "/class/quiz-live.html"; return; }
+  if (me.role === "teacher") {
+    // 老師試答：走一遍學生的流程，答案以「老師試答」存，會出現在投影頁統計，不進成績
+    $("#who").textContent = "老師試答";
+    $("#testnote").classList.remove("hidden");
+  } else $("#who").textContent = `${me.name} ${me.sid}`;
   $("#app").classList.remove("hidden");
   if (!(await load())) return;
   // 每 3 秒更新（切到背景時暫停）
