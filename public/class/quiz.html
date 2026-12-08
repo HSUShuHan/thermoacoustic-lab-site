@@ -40,6 +40,10 @@ html, body { overflow-x: hidden; }
 .ink { display: block; width: 100%; height: 220px; margin-top: 8px; border: 2px solid var(--brand-800); border-radius: 2px; background: #fff; touch-action: none; cursor: crosshair; }
 .padbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
 .padbar .btn { font-size: 14px; padding: 6px 12px; }
+#cam { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; }
+#cam video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+#cam .cambar { display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #000; }
+#cam .cambar .btn.outline { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
 .padimg { display: block; max-width: 100%; max-height: 320px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; }
 .submitbar { margin-top: 14px; }
 .submitbar .ok { color: var(--ok); font-weight: 600; }
@@ -186,7 +190,7 @@ function drawBox(r, q) {
     <div class="padbar">
       ${photo ? `<button type="button" class="btn outline" data-pad="redo">${T("改用手寫", "Write instead")}</button>`
         : `<button type="button" class="btn outline" data-pad="undo">${T("復原", "Undo")}</button><button type="button" class="btn outline" data-pad="clear">${T("清除", "Clear")}</button>`}
-      <label class="btn outline" style="cursor:pointer">${T(photo ? "重拍" : "拍照上傳", photo ? "Retake" : "Take a photo")}<input type="file" accept="image/*" capture="environment" data-pad="photo" hidden></label>
+      <button type="button" class="btn outline" data-pad="camera">${T(photo ? "重拍" : "拍照上傳", photo ? "Retake" : "Take a photo")}</button>
     </div>
     <p class="muted small pad-st" style="margin:4px 0 0">${q.myImage ? T(q.myImageKind === "photo" ? "照片已儲存" : "手寫已儲存", "Saved") : T("用手指或觸控筆寫在框內，停筆後自動儲存", "Write in the box with your finger or a stylus; it saves automatically")}</p>
     ${!photo && saved && !pad(k).strokes.length ? `<img class="padimg" src="${saved}" alt="" style="max-height:140px">` : ""}
@@ -261,36 +265,59 @@ document.addEventListener("pointermove", (ev) => {
 const endInk = () => { if (inking) { queueSave(inking.box); inking = null; } };
 document.addEventListener("pointerup", endInk);
 document.addEventListener("pointercancel", endInk);
-// 拍照：在手機端縮到長邊 1280 px 的 JPEG（順便去掉 GPS 等拍攝資訊），太大就再降品質
-async function shrinkPhoto(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
-    for (const [side, quality] of [[1280, 0.7], [1280, 0.5], [960, 0.5], [800, 0.4]]) {
-      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
-      const cv = document.createElement("canvas");
-      cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
-      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-      const data = cv.toDataURL("image/jpeg", quality);
-      if (data.length < 440e3) return data;
-    }
-    return null;
-  } finally { URL.revokeObjectURL(url); }
+// 拍照：只能用頁面裡的相機現場拍，不經過相簿，所以傳不了截圖或舊照片。
+// 畫面縮到長邊 1280 px 的 JPEG，太大就再降品質。
+function shrinkFrame(src, w, h) {
+  for (const [side, quality] of [[1280, 0.7], [1280, 0.5], [960, 0.5], [800, 0.4]]) {
+    const k = Math.min(1, side / Math.max(w, h));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext("2d").drawImage(src, 0, 0, cv.width, cv.height);
+    const data = cv.toDataURL("image/jpeg", quality);
+    if (data.length < 440e3) return data;
+  }
+  return null;
 }
-document.addEventListener("change", async (ev) => {
-  const inp = ev.target.closest?.('[data-pad="photo"]');
-  if (!inp || !inp.files?.[0]) return;
-  const box = inp.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n));
-  padStatus(box, "照片處理中…", "Processing photo…");
-  const data = await shrinkPhoto(inp.files[0]).catch(() => null);
-  if (!data) return padStatus(box, "這張照片讀不了或太大，請重拍", "Could not read this photo; please retake", true);
+const padOf = (run, n) => document.querySelector(`.pad[data-run="${run}"][data-n="${n}"]`);
+let cam = null; // { run, n, stream }
+async function openCamera(box) {
+  const run = Number(box.dataset.run), n = Number(box.dataset.n);
+  if (!navigator.mediaDevices?.getUserMedia) return padStatus(box, "這個瀏覽器開不了相機，請改用手寫", "The camera is not available in this browser; please handwrite", true);
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch { return padStatus(box, "開不了相機：請允許相機權限，或改用手寫", "Cannot open the camera: allow camera access, or handwrite instead", true); }
+  cam = { run, n, stream };
+  document.body.insertAdjacentHTML("beforeend", `<div id="cam"><video autoplay playsinline muted></video>
+    <div class="cambar"><button type="button" class="btn lg" data-cam="shoot">${T("拍照", "Capture")}</button><button type="button" class="btn lg outline" data-cam="cancel">${T("取消", "Cancel")}</button></div></div>`);
+  $("#cam video").srcObject = stream;
+}
+function closeCamera() {
+  cam?.stream.getTracks().forEach((t) => t.stop());
+  cam = null;
+  $("#cam")?.remove();
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest?.("[data-cam]");
+  if (!b || !cam) return;
+  const { run, n } = cam, v = $("#cam video");
+  if (b.dataset.cam === "cancel") return closeCamera();
+  if (!v.videoWidth) return;
+  const data = shrinkFrame(v, v.videoWidth, v.videoHeight);
+  closeCamera();
+  const box = padOf(run, n);
+  if (!box) return;
+  if (!data) return padStatus(box, "照片處理失敗，請再拍一次", "Could not process the photo; please try again", true);
+  const k = dkey(run, n);
   clearTimeout(pad(k).timer); pad(k).strokes = [];
+  padStatus(box, "上傳中…", "Uploading…");
   if (await uploadImage(box, "photo", data)) { sig = ""; render(); sig = JSON.stringify(state.runs); }
 });
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest?.("button[data-pad]");
   if (!b) return;
   const box = b.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n)), p = pad(k);
+  if (b.dataset.pad === "camera") return openCamera(box);
   if (b.dataset.pad === "undo") p.strokes.pop();
   if (b.dataset.pad === "clear") p.strokes = [];
   if (b.dataset.pad === "redo") { p.strokes = []; await uploadImage(box, "draw", null); sig = ""; render(); sig = JSON.stringify(state.runs); return; }
