@@ -52,7 +52,9 @@ async function fetchDecrypt(src, keyHex, size, status) {
 export function payloadUrl({ semester, out, ext, hash }) {
   return `/slides/${semester}/${out}${ext}?v=${hash}`;
 }
-export function publish({ root, semester, out, ext, html, enc, password }) {
+// templateTitle／templateInstructions：密碼頁的標題與提示文字，非課程用途（如計畫審查用複本）時覆寫。
+export function publish({ root, semester, out, ext, html, enc, password,
+  templateTitle = "熱聲實驗室 課程教材", templateInstructions = "請輸入課程密碼" }) {
   const tmpDir = resolve(root, ".protect-tmp");
   mkdirSync(tmpDir, { recursive: true });
   const tmp = resolve(tmpDir, `${out}.html`);
@@ -61,7 +63,7 @@ export function publish({ root, semester, out, ext, html, enc, password }) {
   mkdirSync(outDir, { recursive: true });
   try {
     execFileSync("npx", ["-y", "staticrypt", tmp, "-p", password, "-d", outDir, "--short",
-      "--remember", "180", "--template-title", "熱聲實驗室 課程教材", "--template-instructions", "請輸入課程密碼"],
+      "--remember", "180", "--template-title", templateTitle, "--template-instructions", templateInstructions],
       { stdio: "inherit", cwd: root });
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
