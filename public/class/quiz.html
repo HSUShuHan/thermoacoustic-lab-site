@@ -27,6 +27,7 @@
 .opt, .q .stem { overflow-wrap: anywhere; }
 .opt .katex .base { margin-top: 2px; margin-bottom: 2px; }
 html, body { overflow-x: hidden; }
+@supports (overflow: clip) { html, body { overflow-x: clip; } }  /* clip 一樣擋住橫向捲動，但不會讓下面的 position: sticky 失效 */
 .numf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .numf input { font: inherit; font-size: 20px; font-family: var(--font-mono); width: 9em; padding: 8px 10px; border: 2px solid var(--brand-800); border-radius: 2px; }
 .numf .u { font-family: var(--font-mono); color: var(--gray-700); }
@@ -83,7 +84,7 @@ html, body { overflow-x: hidden; }
 #cam .cambar { display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #000; }
 #cam .cambar .btn.outline { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
 .padimg { display: block; max-width: 100%; max-height: 320px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; }
-.submitbar { margin-top: 14px; }
+.submitbar { margin-top: 14px; position: sticky; bottom: 0; z-index: 5; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 14px); }  /* 送出鍵固定在畫面下緣，不用捲到底 */
 .submitbar .ok { color: var(--ok); font-weight: 600; }
 .submitbar .warn { color: var(--accent-700); }
 .score { font-family: var(--font-serif); font-size: 28px; color: var(--brand-800); font-weight: 600; }
@@ -215,7 +216,7 @@ async function saveWhy(run, n, keepDraft = false) {
   if (!q || q.mine === null || !drafts.has(k)) return;
   const text = drafts.get(k).trim().slice(0, 300);
   const t = typing.get(k);
-  await api("/quiz/answer", { run, n, reasonOnly: true, reason: text, typing: t ? { t0: Math.round(t.t0 + offset), n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
+  await api("/quiz/answer", { v: 3, run, n, reasonOnly: true, reason: text, typing: t ? { t0: Math.round(t.t0 + offset), n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
   q.myReason = text;
   if (!keepDraft) drafts.delete(k);   // 還在打字（自動儲存）就留著草稿，畫面才不會跳回舊的
   sig = JSON.stringify(state.runs);
@@ -883,18 +884,19 @@ function numBox(r, q) {
   return `<form class="numf" data-run="${r.id}" data-n="${q.n}">
       <input name="v" inputmode="decimal" autocomplete="off" value="${esc(String(numDrafts.get(dkey(r.id, q.n)) ?? q.mine ?? ""))}" ${live(r) ? "" : "disabled"} aria-label="answer">
       <span class="u">${u}</span>
-      <button class="btn" ${live(r) ? "" : "disabled"}>${T("送出", "Submit")}</button></form>
-    <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已送出", "Submitted")}：${q.mine} ${u}` : ""}</p>`;
+      <button class="btn" ${live(r) ? "" : "disabled"}>${T("儲存", "Save")}</button></form>
+    <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已儲存", "Saved")}：${q.mine} ${u}` : ""}</p>`;
 }
 
 // 「送出答案」：點選項時已自動儲存，這個按鈕再送一次全部答案並明確顯示已送出幾題
 const done = (r) => r.questions.filter((q) => q.mine !== null).length;
-function subMsg(r, sent = false) {
+function subMsg(r, sent = r.submitted) {
   const n = done(r), N = r.questions.length;
   const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(q.reason === 2 ? q.myImage : (drafts.get(dkey(r.id, q.n)) ?? q.myReason) || (q.reason === 3 && q.myImage))).length;
   if (sent && n === N && noWhy) return `<span class="warn">✓ ${T("已送出", "Submitted")} ${n}/${N}；${T("還沒寫理由", "reason not written yet")}</span>`;
   if (sent && n === N) return `<span class="ok">✓ ${T("已送出", "Submitted")} ${n}/${N}</span>`;
   if (sent) return `<span class="warn">${T(`已送出 ${n}/${N}，還有 ${N - n} 題未作答`, `Submitted ${n}/${N}; ${N - n} unanswered`)}</span>`;
+  if (r.needSubmit) return `<span class="warn"><b>還沒送出</b>（已選 ${n}/${N}），按了才算 · <b>Not submitted</b> (${n}/${N} chosen)</span>`;
   return n ? `<span class="muted">${T(`已作答 ${n}/${N}（點選項會自動儲存）`, `${n}/${N} answered (saved automatically)`)}</span>` : "";
 }
 
@@ -916,13 +918,18 @@ function render() {
   }
   $("#app").innerHTML = runs.map((r) => {
     const status = r.open
-      ? `<div class="note ok">${r.allowEdit
-          ? L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")
-          : L("作答中：選擇題點一個選項，數字題輸入後按「送出」。全部答完按最下面的「送出答案」，<b>送出後就不能再改</b>。", "Answering: tap one option, or type a number and press Submit. When you are done, press “Submit answers” at the bottom. <b>You cannot change your answers after that.</b>")}
+      ? `<div class="note ok">${!r.needSubmit
+          ? L("作答中：選擇題點一個選項，數字題輸入後按「儲存」；截止前都可以改。", "Answering: tap one option, or type a number and press Save; you can change it until time is up.")
+          : r.allowEdit
+            ? L("作答中：選擇題點一個選項，數字題輸入後按「儲存」。<b>答完一定要按最下面的「送出答案」才算作答</b>，時間到還沒送出就視為放棄。送出後截止前還可以改。", "Answering: tap one option, or type a number and press Save. <b>You must press “Submit answers” at the bottom for it to count</b>; if time runs out before you submit, it counts as no answer. You can still change your answers after submitting, until time is up.")
+            : L("作答中：選擇題點一個選項，數字題輸入後按「儲存」。<b>答完一定要按最下面的「送出答案」才算作答</b>，時間到還沒送出就視為放棄。<b>送出後不能再改</b>。", "Answering: tap one option, or type a number and press Save. <b>You must press “Submit answers” at the bottom for it to count</b>; if time runs out before you submit, it counts as no answer. <b>You cannot change your answers after submitting.</b>")}
           <div style="margin-top:6px;font-weight:600">${T("剩餘時間", "Time left")} <span class="left" data-closes="${r.closesAt}" style="font-family:var(--font-mono);font-size:1.25em">${mmss(r.closesAt - (Date.now() + offset))}</span></div></div>`
       : r.revealed
-        ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div></div>`
-        : `<div class="note">${L("作答已結束，等老師公布答案。", "Answering has ended. Wait for the instructor to reveal the answers.")}</div>`;
+        ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div>
+            ${r.counts === false ? `<div class="small" style="color:var(--accent-700);margin-top:4px">${L("你沒有按「送出答案」，這次視為未作答，不計分。", "You did not press “Submit answers”, so this quiz counts as not answered.")}</div>` : ""}</div>`
+        : r.counts === false
+          ? `<div class="note warn">${L("作答已結束。<b>你沒有按「送出答案」，這次視為未作答。</b>", "Answering has ended. <b>You did not press “Submit answers”, so this counts as not answered.</b>")}</div>`
+          : `<div class="note">${L("作答已結束，等老師公布答案。", "Answering has ended. Wait for the instructor to reveal the answers.")}</div>`;
     const qs = r.questions.map((q) => `<div class="q">
       <p class="stem"><b class="qn">${q.n}.</b>${fmt(q.stem)}</p>
       ${q.kind === "num" ? numBox(r, q) : q.options.map((o, i) => {
@@ -971,7 +978,7 @@ $("#app").addEventListener("click", async (ev) => {
   const run = Number(b.dataset.run), n = Number(b.dataset.n), choice = Number(b.dataset.c);
   b.parentElement.querySelectorAll(".opt").forEach((x) => x.setAttribute("aria-pressed", x === b));
   try {
-    await api("/quiz/answer", { run, n, choice });
+    await api("/quiz/answer", { v: 3, run, n, choice });
     const q = state.runs.find((r) => r.id === run).questions.find((x) => x.n === n);
     q.mine = choice;
     sig = JSON.stringify(state.runs);
@@ -987,11 +994,11 @@ $("#app").addEventListener("submit", async (ev) => {
   const run = Number(f.dataset.run), n = Number(f.dataset.n), raw = f.v.value.replace(/,/g, "").trim();
   if (raw === "" || !Number.isFinite(Number(raw))) return toast("請輸入數字 / Please enter a number", true);
   try {
-    await api("/quiz/answer", { run, n, num: Number(raw) });
+    await api("/quiz/answer", { v: 3, run, n, num: Number(raw) });
     numDrafts.delete(dkey(run, n));
     state.runs.find((r) => r.id === run).questions.find((x) => x.n === n).mine = Number(raw);
     sig = ""; render(); sig = JSON.stringify(state.runs);
-    toast(`已送出 Submitted：${raw}`);
+    toast(`已儲存 Saved：${raw}`);
   } catch (e) { toast(e.message, true); }
 });
 $("#app").addEventListener("click", async (ev) => {
@@ -1009,7 +1016,7 @@ $("#app").addEventListener("click", async (ev) => {
       if (q.kind === "num") {
         const f = document.querySelector(`.numf[data-run="${r.id}"][data-n="${q.n}"]`);
         const raw = f?.v.value.replace(/,/g, "").trim() ?? "";
-        if (raw !== "" && Number.isFinite(Number(raw)) && Number(raw) !== q.mine) { await api("/quiz/answer", { run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); numDrafts.delete(dkey(r.id, q.n)); }
+        if (raw !== "" && Number.isFinite(Number(raw)) && Number(raw) !== q.mine) { await api("/quiz/answer", { v: 3, run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); numDrafts.delete(dkey(r.id, q.n)); }
       } else if (q.mine !== null) await saveWhy(r.id, q.n);   // 選項點的時候就存了，這裡只補存還沒存的理由（不重送選項，免得蓋掉另一台裝置剛改的）
       if ((q.reason === 2 || q.reason === 3) && pad(dkey(r.id, q.n)).strokes.length) await savePad(r.id, q.n);
     }

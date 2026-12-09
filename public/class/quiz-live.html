@@ -105,7 +105,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
         <div class="title" id="title"></div>
         <div class="state" id="state"></div>
         <div class="qr" id="qrbox"><div id="qr"></div><div class="u">thermoacoustictw.org/class/quiz</div></div>
-        <div class="state">已作答<span class="en" style="display:inline;margin-left:.4em">Answered</span><div class="big" id="answered">0<small> / 0</small></div></div>
+        <div class="state"><span id="answered-label">已作答<span class="en" style="display:inline;margin-left:.4em">Answered</span></span><div class="big" id="answered">0<small> / 0</small></div></div>
         <div class="meta" id="away" style="font-size:clamp(13px,1.8vh,20px);color:var(--gray-500)"></div>
         <div class="controls" id="controls"></div>
       </div>
@@ -232,8 +232,9 @@ function render(d) {
   $("#state").innerHTML = r.open ? `作答中 · 剩 ${mmss(left)}<span class="en">Answering · ${mmss(left)} left</span>` : r.revealed ? `已公布答案<span class="en">Answers revealed</span>` : `作答已結束<span class="en">Answering closed</span>`;
   $("#qrbox").classList.toggle("hidden", !r.open);
   $("#answered").innerHTML = `${d.answered}<small> / ${d.total}</small>`;
+  $("#answered-label").innerHTML = d.needSubmit ? `已送出<span class="en" style="display:inline;margin-left:.4em">Submitted</span>` : `已作答<span class="en" style="display:inline;margin-left:.4em">Answered</span>`;
   $("#answered").parentElement.classList.remove("hidden");
-  $("#away").innerHTML = (r.open ? `已按「送出答案」：${d.submitted ?? 0} 人<span class="en" style="display:inline;margin:0 1.2em 0 .5em">submitted: ${d.submitted ?? 0}</span>` : "") + (d.away ? `作答中離開頁面：${d.away} 人<span class="en" style="display:inline;margin-left:.5em">left the page: ${d.away}</span>` : "");
+  $("#away").innerHTML = (d.needSubmit ? (d.pending ? `${r.open ? "有選但還沒送出" : "有選但沒送出（不計）"}：${d.pending} 人<span class="en" style="display:inline;margin:0 1.2em 0 .5em">${r.open ? "not submitted yet" : "never submitted (not counted)"}: ${d.pending}</span>` : "") : r.open ? `已按「送出答案」：${d.submitted ?? 0} 人<span class="en" style="display:inline;margin:0 1.2em 0 .5em">submitted: ${d.submitted ?? 0}</span>` : "") + (d.away ? `作答中離開頁面：${d.away} 人<span class="en" style="display:inline;margin-left:.5em">left the page: ${d.away}</span>` : "");
   $("#controls").innerHTML = r.open
     ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button><button class="btn outline" data-act="edit" title="關：學生按「送出答案」後不能再改；開：截止前可以一直改">可多次更改答案：${r.allowEdit ? "開" : "關"}<span class="en">Allow changes: ${r.allowEdit ? "on" : "off"}</span></button>${d.questions.some((q) => q.reason) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}`
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}${d.questions.some((q) => q.reasons?.length) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}<button class="btn outline" data-act="reopen">重新開放 <span class="mins">${minutes()}</span> 分鐘<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;

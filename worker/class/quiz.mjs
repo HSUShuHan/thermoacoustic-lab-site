@@ -96,7 +96,7 @@ async function open(env, user, body) {
   const mode = [0, 1, 2, 3].includes(body?.reasonMode) ? body.reasonMode : null; // 理由欄：null＝照題目設定
   const allowEdit = body?.allowEdit === false ? 0 : 1; // 送出後能不能再改；沒給（舊版投影頁）＝可以改
   const res = await env.CLASS_DB.prepare(
-    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode, allow_edit) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode, allow_edit, need_submit) VALUES (?, ?, ?, ?, ?, ?, ?, 1)", // need_submit：要按送出才算作答
   ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email, mode, allowEdit).run();
   await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}（${runMs(body?.minutes) / 60e3} 分鐘）` });
   return json({ id: res.meta.last_row_id });
@@ -113,16 +113,22 @@ async function live(env, url) {
   const run = await getRun(env, id);
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const qs = await questions(env, run.set_id);
-  const { results: answers } = await env.CLASS_DB.prepare("SELECT sid, n, choice, num, reason FROM quiz_answers WHERE run = ?").bind(run.id).all();
-  const { results: images } = await env.CLASS_DB.prepare("SELECT rowid AS id, sid, n, kind FROM quiz_images WHERE run = ?").bind(run.id).all();
-  const who = await env.CLASS_DB.prepare("SELECT COUNT(DISTINCT sid) AS k FROM quiz_answers WHERE run = ?").bind(run.id).first();
+  const { results: allAnswers } = await env.CLASS_DB.prepare("SELECT sid, n, choice, num, reason FROM quiz_answers WHERE run = ?").bind(run.id).all();
+  const { results: allImages } = await env.CLASS_DB.prepare("SELECT rowid AS id, sid, n, kind FROM quiz_images WHERE run = ?").bind(run.id).all();
+  // 要按「送出答案」才算：統計只看送出過的人；有選但還沒送出的另外算人數
+  const { results: subRows } = await env.CLASS_DB.prepare("SELECT sid FROM quiz_submits WHERE run = ?").bind(run.id).all();
+  const subs = new Set(subRows.map((x) => x.sid));
+  const counted = (x) => !run.need_submit || subs.has(x.sid);
+  const answers = allAnswers.filter(counted), images = allImages.filter(counted);
+  const who = { k: new Set(answers.map((a) => a.sid)).size };
+  const pending = run.need_submit ? new Set(allAnswers.filter((a) => !subs.has(a.sid)).map((a) => a.sid)).size : 0;
   const total = await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM roster WHERE course = ? AND status = 'active'").bind(run.course).first();
   const now = Date.now();
   return json({
     now,
     run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed), reasonMode: run.reason_mode ?? null, allowEdit: Boolean(run.allow_edit) },
-    answered: who.k,
-    submitted: (await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM quiz_submits WHERE run = ?").bind(run.id).first()).k,
+    answered: run.need_submit ? subs.size : who.k,
+    submitted: subs.size, pending, needSubmit: Boolean(run.need_submit),
     total: total.k,
     away: (await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM quiz_away WHERE run = ?").bind(run.id).first()).k,
     // 公布前不送正解，避免投影畫面提前露出
@@ -160,8 +166,8 @@ async function setState(env, user, body, what) {
   const now = Date.now();
   if (what === "close") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?) WHERE id = ?").bind(now, run.id).run();
   if (what === "reopen") {
-    await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + runMs(body?.minutes), run.id).run();
-    await env.CLASS_DB.prepare("DELETE FROM quiz_submits WHERE run = ?").bind(run.id).run(); // 重新開放＝新的一輪，大家都能再作答一次
+    // 重新開放＝新的一輪：之前送出過的仍算已作答，但鎖定解除（round_at 之後再按送出才會再鎖），大家都能再改一次
+    await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0, round_at = ? WHERE id = ?").bind(now + runMs(body?.minutes), now, run.id).run();
   }
   if (what === "edit") await env.CLASS_DB.prepare("UPDATE quiz_runs SET allow_edit = ? WHERE id = ?").bind(body?.allow ? 1 : 0, run.id).run();
   if (what === "reveal") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?), revealed = 1 WHERE id = ?").bind(now, run.id).run();
@@ -180,7 +186,7 @@ async function exportCsv(env, url) {
   const { results: rows } = await env.CLASS_DB.prepare(
     `SELECT a.run, a.sid, a.choice, a.num, x.kind, x.answer, x.value, x.tol, x.points
        FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n
-      WHERE q.course = ?`,
+      WHERE q.course = ? AND (q.need_submit = 0 OR EXISTS (SELECT 1 FROM quiz_submits u WHERE u.run = a.run AND u.sid = a.sid))`, // 要按送出才算的場次，沒送出的不計分
   ).bind(course).all();
   const scores = [];
   for (const r of rows) {
@@ -230,13 +236,15 @@ async function current(env, user) {
     const got = (n) => mine.find((m) => m.n === n) ?? null;
     const { results: imgs } = await env.CLASS_DB.prepare("SELECT n, kind, at FROM quiz_images WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
     const aw = await env.CLASS_DB.prepare("SELECT leaves, away_ms, log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
-    const submitted = Boolean(await env.CLASS_DB.prepare("SELECT 1 FROM quiz_submits WHERE run = ? AND sid = ?").bind(run.id, user.sid).first());
+    const sub = await env.CLASS_DB.prepare("SELECT at FROM quiz_submits WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
+    const submitted = Boolean(sub), counts = !run.need_submit || submitted;   // counts：這次作答算不算數（要按過送出）
     let awLog = [];
     try { awLog = JSON.parse(aw?.log ?? "[]"); } catch {}
     out.push({
       id: run.id, course: run.course, courseName: run.course_name, title: run.title,
       open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
-      allowEdit: Boolean(run.allow_edit), submitted, locked: submitted && !run.allow_edit, // locked：已按送出且老師沒開放更改
+      allowEdit: Boolean(run.allow_edit), submitted, needSubmit: Boolean(run.need_submit), counts,
+      locked: Boolean(sub && sub.at >= (run.round_at ?? 0)) && !run.allow_edit, // locked：這一輪已按送出且老師沒開放更改
       away: aw ? { leaves: aw.leaves, ms: aw.away_ms, log: awLog } : null, // 自己的離開頁面紀錄（學生也看得到）
       questions: qs.map((q) => ({
         ...pub(q, run),
@@ -247,7 +255,7 @@ async function current(env, user) {
         answer: run.revealed ? (q.kind === "num" ? q.value : q.answer) : null,
         ok: run.revealed && got(q.n) ? isCorrect(q, got(q.n)) : null,
       })),
-      score: run.revealed ? qs.reduce((s, q) => s + (isCorrect(q, got(q.n)) ? q.points : 0), 0) : null,
+      score: run.revealed ? (counts ? qs.reduce((s, q) => s + (isCorrect(q, got(q.n)) ? q.points : 0), 0) : 0) : null,
       full: qs.reduce((s, q) => s + q.points, 0),
     });
   }
@@ -263,6 +271,8 @@ async function answer(env, user, body) {
   if (await isLocked(env, run, user.sid)) return fail(409, "locked", "你已經送出答案，不能再改。");
   const q = await env.CLASS_DB.prepare("SELECT options, kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
   if (!q) return fail(400, "bad-choice", "選項不正確。");
+  // 舊版作答頁（還開著沒重新整理的分頁）不會另外回報「送出」：它送來的答案直接算已送出，維持它原本「有選就算」的行為
+  if (run.need_submit && !body?.v) await env.CLASS_DB.prepare("INSERT OR IGNORE INTO quiz_submits (run, sid, at) VALUES (?, ?, ?)").bind(run.id, user.sid, Date.now()).run();
   if (body?.reasonOnly) {
     // 只存理由（打字中的自動儲存）：不動選項，免得蓋掉同一個人在另一台裝置剛改的答案
     if (whyMode(q, run) !== 1 && whyMode(q, run) !== 3) return json({ ok: true });
@@ -292,7 +302,7 @@ async function answer(env, user, body) {
 // 這位同學是否已鎖定：老師沒開「可多次更改答案」而且他按過「送出答案」
 async function isLocked(env, run, sid) {
   if (run.allow_edit) return false;
-  return Boolean(await env.CLASS_DB.prepare("SELECT 1 FROM quiz_submits WHERE run = ? AND sid = ?").bind(run.id, sid).first());
+  return Boolean(await env.CLASS_DB.prepare("SELECT 1 FROM quiz_submits WHERE run = ? AND sid = ? AND at >= ?").bind(run.id, sid, run.round_at ?? 0).first());
 }
 
 // 學生按「送出答案」：記下送出時間（不能多次更改的場次，之後就鎖定）
@@ -367,7 +377,7 @@ async function imageList(env, url) {
        JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = i.n
        LEFT JOIN quiz_answers a ON a.run = i.run AND a.sid = i.sid AND a.n = i.n
        LEFT JOIN roster r ON r.course = q.course AND r.sid = i.sid
-      WHERE q.course = ? ORDER BY q.id DESC, i.n, i.sid LIMIT 120`,
+      WHERE q.course = ? AND (q.need_submit = 0 OR EXISTS (SELECT 1 FROM quiz_submits u WHERE u.run = i.run AND u.sid = i.sid)) ORDER BY q.id DESC, i.n, i.sid LIMIT 120`,
   ).bind(url.searchParams.get("course")).all();
   return json({ images: results });
 }
@@ -426,7 +436,7 @@ async function reasonsCsv(env, url) {
        FROM quiz_answers a JOIN quiz_runs q ON q.id = a.run JOIN quiz_sets s ON s.id = q.set_id
        JOIN quiz_questions x ON x.set_id = q.set_id AND x.n = a.n LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
        LEFT JOIN quiz_images i ON i.run = a.run AND i.sid = a.sid AND i.n = a.n
-      WHERE q.course = ? AND x.kind <> 'num' AND COALESCE(q.reason_mode, x.reason) > 0 ORDER BY q.id, a.n, a.choice, a.sid`,
+      WHERE q.course = ? AND x.kind <> 'num' AND COALESCE(q.reason_mode, x.reason) > 0 AND (q.need_submit = 0 OR EXISTS (SELECT 1 FROM quiz_submits u WHERE u.run = a.run AND u.sid = a.sid)) ORDER BY q.id, a.n, a.choice, a.sid`,
   ).bind(course).all();
   const esc = (v) => (/[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
   const day = (ms) => new Date(ms + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
