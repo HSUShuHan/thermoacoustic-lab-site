@@ -204,7 +204,7 @@ function whyNote(q) {
   return mode === 2 ? `<div class="meta">＋理由：手寫或拍照（不能打字）<span class="en">+ reason: handwriting or photo</span></div>`
     : mode === 1 ? `<div class="meta">＋理由欄（學生用一句話說明）<span class="en">+ reason field</span></div>` : "";
 }
-// 學生寫的理由（匿名，依選項分組）：結束作答後按「顯示理由」才出現。手寫與照片排成縮圖，點一下放大
+// 學生寫的理由（匿名，依選項分組）：按「顯示理由」才出現，作答中也可以按（會跟著輪詢即時更新）。手寫與照片排成縮圖，點一下放大
 function whyList(q) {
   if (!showWhy || !q.reasons?.length) return "";
   const group = (g, head, cls = "") => (g.length ? `<h4${cls}>${head} ${g.length} 則</h4>
@@ -232,7 +232,7 @@ function render(d) {
   $("#answered").parentElement.classList.remove("hidden");
   $("#away").innerHTML = d.away ? `作答中離開頁面：${d.away} 人<span class="en" style="display:inline;margin-left:.5em">left the page: ${d.away}</span>` : "";
   $("#controls").innerHTML = r.open
-    ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button>`
+    ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button>${d.questions.some((q) => q.reason) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}`
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}${d.questions.some((q) => q.reasons?.length) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}<button class="btn outline" data-act="reopen">重新開放 <span class="mins">${minutes()}</span> 分鐘<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;
   $("#qs").classList.toggle("hidebars", r.open && !showBars);
   const html = d.questions.map((q) => {

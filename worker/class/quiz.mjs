@@ -142,8 +142,8 @@ async function live(env, url) {
       return {
         ...pub(q, run), answered: mine.length, answer: run.revealed ? q.answer : null, counts: q.options.map((_, i) => mine.filter((a) => a.choice === i).length),
         reasonCount: new Set(why.map((w) => w.sid)).size,
-        // 理由只在結束作答後送出（匿名），作答中不顯示以免互相影響
-        reasons: whyMode(q, run) && !isOpen(run, now) ? why.sort((a, b) => mix(`${run.id}:${a.sid}`) - mix(`${run.id}:${b.sid}`)).slice(0, 80).map(({ sid, ...w }) => w) : null,
+        // 理由（匿名）作答中也送給投影頁，老師按「顯示理由」才會出現在畫面上（user 2026-12-09：上課要即時看）
+        reasons: whyMode(q, run) ? why.sort((a, b) => mix(`${run.id}:${a.sid}`) - mix(`${run.id}:${b.sid}`)).slice(0, 80).map(({ sid, ...w }) => w) : null,
       };
     }),
   });
