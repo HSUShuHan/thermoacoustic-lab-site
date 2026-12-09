@@ -36,6 +36,7 @@ const sig4 = (x) => Number(Number(x).toPrecision(4));
 // 理由欄模式：0 沒有、1 打字、2 手寫或拍照。這次作答有指定就用指定的，否則照題目設定；數字題沒有理由欄
 const whyMode = (q, run) => (q.kind === "num" ? 0 : run?.reason_mode ?? q.reason ?? 0);
 const pub = (q, run) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit, reason: whyMode(q, run) });
+const BLIP_MS = 2000; // 離開頁面不到 2 秒就回來（重新整理頁面、誤觸）不算離開
 const MAX_IMAGE_B64 = 480e3; // 約 360 KB
 // 理由欄輸入過程的摘要。可疑＝單次輸入一口氣增加 BULK_CHARS 個字以上，或整段理由只用很少幾次輸入就出現
 // （逐字打字、注音／拼音選字每按一鍵都算一次輸入，所以正常打字的次數會遠多於字數）。
@@ -354,23 +355,36 @@ async function away(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   const now = Date.now();
-  // log：每次離開的 [離開時間, 回來時間]，供時間軸使用
-  const row = await env.CLASS_DB.prepare("SELECT log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
-  let lg = [];
-  try { lg = JSON.parse(row?.log ?? "[]"); } catch {}
-  if (body?.event === "leave") {
-    if (!isOpen(run, now)) return json({ ok: true });
-    if (lg.length < 200) lg.push([now, null]);
-    await env.CLASS_DB.prepare(
-      `INSERT INTO quiz_away (run, sid, leaves, away_ms, last_at, log) VALUES (?, ?, 1, 0, ?, ?)
-         ON CONFLICT(run, sid) DO UPDATE SET leaves = leaves + 1, last_at = excluded.last_at, log = excluded.log`,
-    ).bind(run.id, user.sid, now, JSON.stringify(lg)).run();
-  } else if (body?.event === "back") {
-    // 只累加到已有的離開紀錄上；時間不超過這次作答的長度
-    const ms = Math.round(Math.min(Math.max(Number(body?.ms) || 0, 0), run.closes_at - run.opened_at));
-    const open = lg.findLast?.((e) => e[1] === null);
-    if (open) open[1] = open[0] + ms;
-    await env.CLASS_DB.prepare("UPDATE quiz_away SET away_ms = away_ms + ?, log = ? WHERE run = ? AND sid = ?").bind(ms, JSON.stringify(lg), run.id, user.sid).run();
+  // log：每次離開的 [離開時間, 回來時間]，供時間軸使用。
+  // 同一個人的離開、回來可能幾乎同時送到；每次都「讀出來 → 改 → 只有 log 沒被別人改過才寫回」，不然重來，避免互相蓋掉。
+  for (let tries = 0; tries < 5; tries++) {
+    const row = await env.CLASS_DB.prepare("SELECT log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
+    const old = row ? row.log : null;
+    let lg = [];
+    try { lg = JSON.parse(old ?? "[]"); } catch {}
+    let res;
+    if (body?.event === "leave") {
+      if (!isOpen(run, now)) return json({ ok: true });
+      if (lg.length < 200) lg.push([now, null]);
+      res = row
+        ? await env.CLASS_DB.prepare("UPDATE quiz_away SET leaves = leaves + 1, last_at = ?, log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(now, JSON.stringify(lg), run.id, user.sid, old).run()
+        : await env.CLASS_DB.prepare("INSERT OR IGNORE INTO quiz_away (run, sid, leaves, away_ms, last_at, log) VALUES (?, ?, 1, 0, ?, ?)").bind(run.id, user.sid, now, JSON.stringify(lg)).run();
+    } else if (body?.event === "back") {
+      if (!row) return json({ ok: true });
+      // 只累加到已有的離開紀錄上；時間不超過這次作答的長度
+      const ms = Math.round(Math.min(Math.max(Number(body?.ms) || 0, 0), run.closes_at - run.opened_at));
+      const k = lg.findLastIndex?.((e) => e[1] === null) ?? -1;
+      if (ms < BLIP_MS) {
+        // 一下子就回來（重新整理頁面、誤觸）：不算離開，把剛剛那一筆拿掉
+        if (k < 0) return json({ ok: true });
+        lg.splice(k, 1);
+        res = await env.CLASS_DB.prepare("UPDATE quiz_away SET leaves = MAX(0, leaves - 1), log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(JSON.stringify(lg), run.id, user.sid, old).run();
+      } else {
+        if (k >= 0) lg[k][1] = lg[k][0] + ms;
+        res = await env.CLASS_DB.prepare("UPDATE quiz_away SET away_ms = away_ms + ?, log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(ms, JSON.stringify(lg), run.id, user.sid, old).run();
+      }
+    } else break;
+    if (res.meta.changes) break;
   }
   return json({ ok: true });
 }
@@ -407,6 +421,11 @@ async function awayReport(env, url) {
        LEFT JOIN roster r ON r.course = q.course AND r.sid = a.sid
       WHERE q.course = ? ORDER BY q.id DESC, a.away_ms DESC, a.leaves DESC LIMIT 400`,
   ).bind(url.searchParams.get("course")).all();
+  // 重新開放過的場次：記下每次重新開放的時間，後台才能分輪顯示（次數是整場累計的）
+  const { results: re } = await env.CLASS_DB.prepare("SELECT at, detail FROM events WHERE action = 'quiz-reopen' AND course = ? ORDER BY at").bind(url.searchParams.get("course")).all();
+  const reopens = new Map();
+  for (const e of re) { const id = Number(/^#(\d+)/.exec(e.detail ?? "")?.[1]); if (id) reopens.set(id, [...(reopens.get(id) ?? []), e.at]); }
+  for (const r of results) r.reopens = reopens.get(r.run) ?? [];
   // 時間軸：離開／回來的時間，加上這位同學各題最後作答的時間與一次貼入的時間
   const ids = [...new Set(results.map((r) => r.run))].slice(0, 30);
   const { results: ans } = ids.length

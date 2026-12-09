@@ -60,7 +60,10 @@ html, body { overflow-x: hidden; }
 #sheet.rot .sheetbar { padding-top: 4px; padding-bottom: 4px; }
 #sheet-wrap { position: relative; flex: 1; min-height: 0; }
 #sheet-cv { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-#sheet-zoom { position: absolute; right: 8px; top: 8px; font: 500 12px var(--font-mono); color: var(--gray-500); pointer-events: none; }
+#sheet-zoom { position: absolute; right: 8px; top: 8px; display: flex; border: 1px solid var(--gray-300); border-radius: 2px; background: rgba(255,255,255,.9); }
+#sheet-zoom button { min-width: 36px; height: 34px; padding: 0 6px; font: 500 14px var(--font-mono); color: var(--brand-900); background: none; border: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#sheet-zoom button + button { border-left: 1px solid var(--gray-200); }
+#sheet-zoom [data-sheet="zf"] { min-width: 52px; font-size: 12px; color: var(--gray-700); }
 #sheet-hint { margin: 0; padding: 4px 12px; font-size: 12px; color: var(--gray-500); background: #fff; border-top: 1px solid var(--gray-200); }
 #sheet .tool { flex: 0 0 auto; display: inline-grid; place-items: center; min-width: 44px; height: 42px; padding: 0 8px; font: inherit; font-size: 15px; color: var(--brand-900); background: #fff; border: 1px solid var(--gray-300); border-radius: 2px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #sheet .tool[aria-pressed="true"] { background: var(--brand-800); color: #fff; border-color: var(--brand-800); }
@@ -366,7 +369,8 @@ const SHEET_HTML = `<div id="sheet" role="dialog" aria-modal="true">
     <button type="button" class="tool" data-sheet="undo" aria-label="復原 Undo">${ICON.undo}</button>
     <button type="button" class="tool" data-sheet="redo" aria-label="重做 Redo">${ICON.redo}</button>
     <button type="button" class="btn" data-sheet="done">${T("完成", "Done")}</button></div>
-  <div id="sheet-wrap"><canvas id="sheet-cv"></canvas><div id="sheet-zoom"></div></div>
+  <div id="sheet-wrap"><canvas id="sheet-cv"></canvas>
+    <div id="sheet-zoom"><button type="button" data-sheet="zo" aria-label="縮小 Zoom out">−</button><button type="button" data-sheet="zf" aria-label="回到整頁寬 Fit width">100%</button><button type="button" data-sheet="zi" aria-label="放大 Zoom in">＋</button></div></div>
   <p id="sheet-hint"></p>
   <div class="sheetbar tools">
     <button type="button" class="tool" data-sheet="pen" aria-label="筆 Pen">${ICON.pen}</button>
@@ -431,11 +435,23 @@ function sizeSheet(first = false) {
   sheet.w = w;
   clampView(); drawSheet();
 }
+// 縮放範圍：最小縮到看得到整張紙（但不小於 30%），最大 6 倍
+function clampS(v) {
+  const w = sheet.cv.clientWidth, h = sheet.cv.clientHeight;
+  return Math.min(w * 6, Math.max(Math.min(w, Math.max(0.3 * w, h / PAPER_H)), v));
+}
 function clampView() {
   const { cv, view } = sheet, w = cv.clientWidth, h = cv.clientHeight;
-  view.s = Math.min(w * 6, Math.max(w, view.s));
-  view.x = Math.min(0, Math.max(w - view.s, view.x));
+  view.s = clampS(view.s);
+  view.x = view.s < w ? (w - view.s) / 2 : Math.min(0, Math.max(w - view.s, view.x));   // 比畫面窄就置中
   view.y = Math.min(0, Math.max(Math.min(0, h - PAPER_H * view.s), view.y));
+}
+// 以畫面中心為準放大或縮小到 s
+function zoomTo(v) {
+  const { cv, view } = sheet, cx = cv.clientWidth / 2, cy = cv.clientHeight / 2, s0 = view.s;
+  view.s = clampS(v);
+  view.x = cx - ((cx - view.x) / s0) * view.s; view.y = cy - ((cy - view.y) / s0) * view.s;
+  clampView(); drawSheet();
 }
 function drawSheet() {
   if (!sheet) return;
@@ -458,8 +474,8 @@ function drawSheet() {
     ctx.strokeStyle = "#6b7280"; ctx.lineWidth = dpr; ctx.fillStyle = "rgba(255,255,255,.6)";
     ctx.beginPath(); ctx.arc(ink.at[0] * K + view.x * dpr, ink.at[1] * K + view.y * dpr, ERASE_R[sheet.es] * dpr, 0, 7); ctx.fill(); ctx.stroke();
   }
-  const z = view.s / cv.clientWidth;
-  $("#sheet-zoom").textContent = z > 1.02 ? `${Math.round(z * 100)}%` : "";
+  const zf = document.querySelector('#sheet-zoom [data-sheet="zf"]');
+  if (zf) zf.textContent = `${Math.round((view.s / cv.clientWidth) * 100)}%`;
 }
 const redrawSoon = () => { if (sheet && !sheet.raf) sheet.raf = requestAnimationFrame(() => { if (sheet) { sheet.raf = 0; drawSheet(); } }); };
 function syncTools() {
@@ -640,7 +656,7 @@ function sheetMove(ev) {
   if (pts.length !== g.n) return startGesture();
   const [cx, cy] = sheetPos(pts.reduce((a, p) => a + p.x, 0) / pts.length, pts.reduce((a, p) => a + p.y, 0) / pts.length);
   const w = sheet.cv.clientWidth;
-  const s = pts.length > 1 && g.d > 10 ? Math.min(w * 6, Math.max(w, g.v.s * (Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) / g.d))) : g.v.s;
+  const s = pts.length > 1 && g.d > 10 ? clampS(g.v.s * (Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) / g.d)) : g.v.s;
   // 起手時在重心底下的那一點，移動後還是在重心底下
   sheet.view.s = s;
   sheet.view.x = cx - ((g.cx - g.v.x) / g.v.s) * s;
@@ -675,7 +691,7 @@ function sheetWheel(ev) {
   const { view, cv } = sheet;
   if (ev.ctrlKey) {
     const s0 = view.s, [mx, my] = sheetPos(ev.clientX, ev.clientY);
-    view.s = Math.min(cv.clientWidth * 6, Math.max(cv.clientWidth, s0 * Math.exp(-ev.deltaY / 200)));
+    view.s = clampS(s0 * Math.exp(-ev.deltaY / 200));
     view.x = mx - ((mx - view.x) / s0) * view.s; view.y = my - ((my - view.y) / s0) * view.s;
   } else if (sheet.rot) { view.x -= ev.deltaY; view.y += ev.deltaX; } else { view.x -= ev.deltaX; view.y -= ev.deltaY; }
   clampView(); redrawSoon();
@@ -685,6 +701,9 @@ document.addEventListener("click", (ev) => {
   if (!b || !sheet) return;
   const a = b.dataset.sheet, p = pad(sheet.k);
   if (a === "done") return closeSheet();
+  if (a === "zo") return zoomTo(sheet.view.s / 1.35);
+  if (a === "zi") return zoomTo(sheet.view.s * 1.35);
+  if (a === "zf") { sheet.view.x = 0; return zoomTo(sheet.cv.clientWidth); }
   if (a === "rot") { sheet.rot = !sheet.rot; applyRot(); sizeSheet(); return syncTools(); }
   if (a === "pen" || a === "eraser" || a === "lasso") sheet.tool = a;
   if (a !== "lasso" && a !== "clear") sheet.sel = new Set();   // 換工具、換顏色、復原重做：取消選取
