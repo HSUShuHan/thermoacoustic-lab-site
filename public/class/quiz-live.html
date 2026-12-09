@@ -90,6 +90,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
         <select id="why-mode" style="max-width:none">
           <option value="">照題目設定</option>
           <option value="1">打字</option>
+          <option value="3">打字＋可加手寫或拍照</option>
           <option value="2">手寫或拍照（不能打字）</option>
           <option value="0">不用</option>
         </select></label>
@@ -202,7 +203,8 @@ function numBlock(q) {
 // 預覽時標示這題的理由欄模式（選單有指定就用選單的）
 function whyNote(q) {
   const sel = $("#why-mode").value, mode = sel === "" ? q.reason : Number(sel);
-  return mode === 2 ? `<div class="meta">＋理由：手寫或拍照（不能打字）<span class="en">+ reason: handwriting or photo</span></div>`
+  return mode === 3 ? `<div class="meta">＋理由欄（打字，式子可另外手寫或拍照）<span class="en">+ reason: typed, with optional handwriting or photo</span></div>`
+    : mode === 2 ? `<div class="meta">＋理由：手寫或拍照（不能打字）<span class="en">+ reason: handwriting or photo</span></div>`
     : mode === 1 ? `<div class="meta">＋理由欄（學生用一句話說明）<span class="en">+ reason field</span></div>` : "";
 }
 // 學生寫的理由（匿名，依選項分組）：按「顯示理由」才出現，作答中也可以按（會跟著輪詢即時更新）。手寫與照片排成縮圖，點一下放大

@@ -4,7 +4,7 @@
 // 題目由 Zuvio 題庫 CSV 或例題挖空 JSON 匯入（scripts/class-quiz-import.mjs）；分數＝答對題目的配分加總。
 // 題型：mc 選擇題；num 數字填答（例題推導挖空），與標準答案的相對誤差在 tol 內算對。
 // 選擇題可加理由欄，不計分；結束作答後投影頁可匿名顯示。模式：1 打字（禁止貼上、記錄輸入過程）、
-// 2 手寫或拍照（不能打字，圖片存 quiz_images）。題目有預設（quiz_questions.reason），老師開題時可改（quiz_runs.reason_mode）。
+// 2 手寫或拍照（不能打字，圖片存 quiz_images）；3 打字，另可加手寫或照片（寫式子用）。題目有預設（quiz_questions.reason），老師開題時可改（quiz_runs.reason_mode）。
 import { fail, json, log } from "./util.mjs";
 
 const DEFAULT_MINUTES = 5; // 預設作答時間；投影頁可用拉桿或輸入框指定（0.5～60 分鐘），時間到自動截止
@@ -90,7 +90,7 @@ async function open(env, user, body) {
   const now = Date.now();
   // 同一門課同時只開一組
   await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, set.course, now).run();
-  const mode = [0, 1, 2].includes(body?.reasonMode) ? body.reasonMode : null; // 理由欄：null＝照題目設定
+  const mode = [0, 1, 2, 3].includes(body?.reasonMode) ? body.reasonMode : null; // 理由欄：null＝照題目設定
   const allowEdit = body?.allowEdit === false ? 0 : 1; // 送出後能不能再改；沒給（舊版投影頁）＝可以改
   const res = await env.CLASS_DB.prepare(
     "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode, allow_edit) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -267,7 +267,7 @@ async function answer(env, user, body) {
     if (!(Number.isInteger(choice) && choice >= 0 && choice < JSON.parse(q.options).length)) return fail(400, "bad-choice", "選項不正確。");
   }
   // 理由：有給才更新（沒給就保留原本的）
-  const reason = whyMode(q, run) === 1 && typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : null; // 手寫模式不收打字
+  const reason = [1, 3].includes(whyMode(q, run)) && typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : null; // 純手寫模式（2）不收打字
   const typing = reason === null ? null : cleanTyping(body?.typing);
   await env.CLASS_DB.prepare(
     `INSERT INTO quiz_answers (run, sid, n, choice, num, at, reason, typing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -304,7 +304,7 @@ async function saveImage(env, user, body) {
   if (await isLocked(env, run, user.sid)) return fail(409, "locked", "你已經送出答案，不能再改。");
   const n = Number(body?.n);
   const q = await env.CLASS_DB.prepare("SELECT kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, n).first();
-  if (!q || whyMode(q, run) !== 2) return fail(400, "no-image", "這題不收手寫或照片。");
+  if (!q || ![2, 3].includes(whyMode(q, run))) return fail(400, "no-image", "這題不收手寫或照片。");
   if (body?.data === null) {
     await env.CLASS_DB.prepare("DELETE FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(run.id, user.sid, n).run();
     return json({ ok: true, at: null });

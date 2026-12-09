@@ -36,6 +36,13 @@ html, body { overflow-x: hidden; }
 .why { display: block; width: 100%; max-width: none; font: inherit; font-size: 15px; font-weight: 400; color: var(--gray-700); padding: 8px 10px; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; resize: vertical; }
 .why:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 2px; }
 .whylabel { display: block; margin-top: 10px; font-size: 14px; color: var(--brand-800); font-weight: 600; }
+/* 理由欄上方的符號鍵：一排，左右滑動 */
+.symbar { display: flex; gap: 6px; margin-top: 8px; padding-bottom: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.symbar + .why { margin-top: 4px; }
+.sym { flex: 0 0 auto; min-width: 44px; height: 42px; padding: 0 6px; font: inherit; font-size: 19px; line-height: 1; color: var(--brand-900); background: var(--brand-50); border: 1px solid var(--brand-200); border-radius: 2px; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.sym:active { background: var(--brand-200); }
+.sym { -webkit-tap-highlight-color: transparent; }
+.sym .g { color: var(--gray-400); }  /* 上下標鍵前面的灰色 x 只是示意位置，不會插入 */
 /* 手寫板 */
 .ink { display: block; width: 100%; height: 320px; margin-top: 8px; border: 2px solid var(--brand-800); border-radius: 2px; background: #fff; touch-action: none; cursor: crosshair; }
 .padbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
@@ -157,11 +164,15 @@ function logTyping(k, len) {
 const dkey = (run, n) => `${run}|${n}`;
 // 還能不能改答案：作答中，而且沒有被鎖定（老師沒開「可多次更改答案」時，按過「送出答案」就鎖定）
 const live = (r) => r.open && !r.locked;
+// 符號鍵：手機鍵盤上不好找的符號，點一下插到理由欄游標的位置（左右滑動看更多）
+const SYMS = "= ² ³ ₀ ₁ ₂ Δ Σ θ ω α ρ μ η π √ × · ÷ ± ≈ ≠ ≤ ≥ → ⇒ ∫ ° ṁ Q̇ Ẇ".split(" ");
 function whyBox(r, q) {
   const text = drafts.get(dkey(r.id, q.n)) ?? q.myReason ?? "";
   if (!live(r)) return text ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b>${esc(text)}</p>` : "";
-  return `<label class="whylabel">${T("理由（一句話說明為什麼）", "Reason (one sentence: why?)")}
-    <textarea class="why" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" autocomplete="off" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea></label>
+  const id = `why-${r.id}-${q.n}`;
+  return `<label class="whylabel" for="${id}">${T("理由（一句話說明為什麼）", "Reason (one sentence: why?)")}</label>
+    <div class="symbar" role="group" aria-label="${T("符號鍵", "Symbols")}">${SYMS.map((c) => `<button type="button" class="sym" data-sym="${c}" tabindex="-1">${"²³₀₁₂".includes(c) ? '<span class="g">x</span>' : ""}${c}</button>`).join("")}</div>
+    <textarea class="why" id="${id}" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" autocomplete="off" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea>
     <p class="muted small why-st" style="margin:4px 0 0">${q.myReason ? T("理由已儲存", "Reason saved") : ""}</p>`;
 }
 // 把草稿存到伺服器（要先選了選項才有地方存）
@@ -183,13 +194,17 @@ async function saveWhy(run, n) {
 // pads：每題的筆畫（座標是畫布寬高的比例，重繪或轉向時不會跑掉）與尚未存的狀態
 const pads = new Map();
 const pad = (k) => pads.get(k) ?? pads.set(k, { strokes: [], timer: null }).get(k);
-function drawBox(r, q) {
+// 打字＋手寫的題目（理由模式 3）：手寫板先收起來，按了才展開
+const padOpen = new Set();
+function drawBox(r, q, optional = false) {
   const k = dkey(r.id, q.n);
+  if (optional && live(r) && !q.myImage && !pad(k).strokes.length && !padOpen.has(k))
+    return `<button type="button" class="btn outline" data-openpad="${k}" style="margin-top:8px;font-size:14px;padding:6px 12px">${T("＋ 式子用手寫或拍照補充", "+ Add handwriting or a photo")}</button>`;
   const saved = q.myImage ? `/api/class/quiz/image?run=${r.id}&n=${q.n}&v=${q.myImage}` : "";
   if (!live(r)) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
   const photo = q.myImageKind === "photo" && !pad(k).strokes.length;
   return `<div class="pad" data-run="${r.id}" data-n="${q.n}">
-    <span class="whylabel">${T("理由：請手寫或拍照（這題不能打字）", "Reason: handwrite or take a photo (no typing)")}</span>
+    <span class="whylabel">${optional ? T("式子或圖：手寫或拍照（選填）", "Equations or sketches: handwrite or take a photo (optional)") : T("理由：請手寫或拍照（這題不能打字）", "Reason: handwrite or take a photo (no typing)")}</span>
     ${photo ? `<img class="padimg" src="${saved}" alt="">` : `<canvas class="ink"></canvas>`}
     <div class="padbar">
       ${photo ? `<button type="button" class="btn outline" data-pad="redo">${T("改用手寫", "Write instead")}</button>`
@@ -392,7 +407,7 @@ function numBox(r, q) {
 const done = (r) => r.questions.filter((q) => q.mine !== null).length;
 function subMsg(r, sent = false) {
   const n = done(r), N = r.questions.length;
-  const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(q.reason === 2 ? q.myImage : drafts.get(dkey(r.id, q.n)) ?? q.myReason)).length;
+  const noWhy = r.questions.filter((q) => q.reason && q.mine !== null && !(q.reason === 2 ? q.myImage : (drafts.get(dkey(r.id, q.n)) ?? q.myReason) || (q.reason === 3 && q.myImage))).length;
   if (sent && n === N && noWhy) return `<span class="warn">✓ ${T("已送出", "Submitted")} ${n}/${N}；${T("還沒寫理由", "reason not written yet")}</span>`;
   if (sent && n === N) return `<span class="ok">✓ ${T("已送出", "Submitted")} ${n}/${N}</span>`;
   if (sent) return `<span class="warn">${T(`已送出 ${n}/${N}，還有 ${N - n} 題未作答`, `Submitted ${n}/${N}; ${N - n} unanswered`)}</span>`;
@@ -432,7 +447,7 @@ function render() {
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
         return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${live(r) ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
-      ${q.reason === 2 ? drawBox(r, q) : q.reason ? whyBox(r, q) : ""}
+      ${q.reason === 2 ? drawBox(r, q) : q.reason === 3 ? whyBox(r, q) + drawBox(r, q, true) : q.reason ? whyBox(r, q) : ""}
     </div>`).join("");
     return `<section class="course"><h2>${L(esc(r.courseName), esc(COURSE_EN[r.course] ?? r.courseName))}</h2>
       <p class="sub">${esc(r.title)}</p>${status}${awayNote(r)}
@@ -526,6 +541,29 @@ $("#app").addEventListener("input", (ev) => {
   if (!typing.has(k)) typing.set(k, { t0: Date.now(), prev: [...(t.defaultValue ?? "")].length, n: 0, max: 0, ms: 0, log: [] });
   logTyping(k, [...t.value].length);
   drafts.set(k, t.value);
+});
+// 符號鍵：pointerdown 攔下預設行為，焦點留在理由欄、鍵盤不會收起來（滑動符號列不受影響）；
+// 真的點下去（click）才插入，所以左右滑動時不會誤插。插在游標位置，再當成一次輸入（草稿與輸入紀錄照常）
+$("#app").addEventListener("pointerdown", (ev) => { if (ev.target.closest(".sym")) ev.preventDefault(); });
+$("#app").addEventListener("click", (ev) => {
+  const b = ev.target.closest(".sym");
+  if (!b) return;
+  const t = b.closest(".q").querySelector(".why");
+  if (!t) return;
+  const focused = document.activeElement === t;
+  const a = focused ? t.selectionStart : t.value.length, z = focused ? t.selectionEnd : t.value.length;
+  const next = t.value.slice(0, a) + b.dataset.sym + t.value.slice(z);
+  if ([...next].length > 300) return;
+  t.value = next;
+  if (!focused) t.focus({ preventScroll: true });
+  t.setSelectionRange(a + b.dataset.sym.length, a + b.dataset.sym.length);
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+});
+// 展開手寫板（打字＋手寫的題目）
+$("#app").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-openpad]");
+  if (!b) return;
+  padOpen.add(b.dataset.openpad); sig = ""; render(); sig = JSON.stringify(state.runs);
 });
 // 理由欄只能自己打字：擋掉貼上與拖入（擋不到的：部分 Android 鍵盤的剪貼簿鍵、語音輸入）
 const noPaste = (ev) => {
