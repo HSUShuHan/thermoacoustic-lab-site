@@ -36,6 +36,8 @@ const sig4 = (x) => Number(Number(x).toPrecision(4));
 // 理由欄模式：0 沒有、1 打字、2 手寫或拍照。這次作答有指定就用指定的，否則照題目設定；數字題沒有理由欄
 const whyMode = (q, run) => (q.kind === "num" ? 0 : run?.reason_mode ?? q.reason ?? 0);
 const pub = (q, run) => ({ n: q.n, kind: q.kind, stem: q.stem, options: q.options, points: q.points, unit: q.unit, reason: whyMode(q, run) });
+const MAX_STROKES = 600e3; // 手寫筆畫 JSON 的上限（超過就只存圖，另一台裝置看得到但不能接著寫）
+const SEEN_MS = 12e3;     // 另一台裝置在這段時間內還開著作答頁，就當作同學還在作答
 const BLIP_MS = 2000; // 離開頁面不到 2 秒就回來（重新整理頁面、誤觸）不算離開
 const MAX_IMAGE_B64 = 480e3; // 約 360 KB
 // 理由欄輸入過程的摘要。可疑＝單次輸入一口氣增加 BULK_CHARS 個字以上，或整段理由只用很少幾次輸入就出現
@@ -208,6 +210,8 @@ async function exportCsv(env, url) {
 // 修的課中最近 6 小時內的作答：進行中可作答；已公布則顯示對錯
 async function current(env, user) {
   const since = Date.now() - LIVE_WINDOW;
+  // 作答頁在前景時每 3 秒會來問一次：順便記下這台裝置還開著（最多每 8 秒寫一次），給「另一台裝置還在作答」的判斷用
+  if (user.tokenHash) await env.CLASS_DB.prepare("UPDATE sessions SET quiz_seen_at = ? WHERE token_hash = ? AND COALESCE(quiz_seen_at, 0) < ?").bind(Date.now(), user.tokenHash, Date.now() - 8000).run();
   const { results } = user.tester
     ? await env.CLASS_DB.prepare("SELECT id FROM quiz_runs WHERE opened_at > ? ORDER BY id DESC").bind(since).all()
     : await env.CLASS_DB.prepare(
@@ -259,6 +263,13 @@ async function answer(env, user, body) {
   if (await isLocked(env, run, user.sid)) return fail(409, "locked", "你已經送出答案，不能再改。");
   const q = await env.CLASS_DB.prepare("SELECT options, kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
   if (!q) return fail(400, "bad-choice", "選項不正確。");
+  if (body?.reasonOnly) {
+    // 只存理由（打字中的自動儲存）：不動選項，免得蓋掉同一個人在另一台裝置剛改的答案
+    if (whyMode(q, run) !== 1 && whyMode(q, run) !== 3) return json({ ok: true });
+    const text = typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : "";
+    const res = await env.CLASS_DB.prepare("UPDATE quiz_answers SET reason = ?, typing = COALESCE(?, typing) WHERE run = ? AND sid = ? AND n = ?").bind(text, cleanTyping(body?.typing), run.id, user.sid, Number(body.n)).run();
+    return res.meta.changes ? json({ ok: true }) : fail(409, "no-answer", "請先選答案。");
+  }
   let choice = -1, num = null;
   if (q.kind === "num") {
     num = typeof body?.num === "number" ? body.num : Number(String(body?.num ?? "").replace(/,/g, "").trim());
@@ -314,11 +325,25 @@ async function saveImage(env, user, body) {
   if (!m) return fail(400, "bad-image", "圖片格式不正確。");
   if (m[2].length > MAX_IMAGE_B64) return fail(413, "too-big", "圖片太大，請重拍或重寫。");
   const now = Date.now();
+  // 手寫的筆畫一起存，另一台裝置（同一個人）才能接著寫
+  let strokes = null;
+  if (body?.kind !== "photo" && Array.isArray(body?.strokes) && body.strokes.every((x) => Array.isArray(x?.pts))) {
+    strokes = JSON.stringify(body.strokes);
+    if (strokes.length > MAX_STROKES) strokes = null;
+  }
   await env.CLASS_DB.prepare(
-    `INSERT INTO quiz_images (run, sid, n, kind, mime, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(run, sid, n) DO UPDATE SET kind = excluded.kind, mime = excluded.mime, data = excluded.data, at = excluded.at`,
-  ).bind(run.id, user.sid, n, body?.kind === "photo" ? "photo" : "draw", m[1], m[2], now).run();
+    `INSERT INTO quiz_images (run, sid, n, kind, mime, data, at, strokes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(run, sid, n) DO UPDATE SET kind = excluded.kind, mime = excluded.mime, data = excluded.data, at = excluded.at, strokes = excluded.strokes`,
+  ).bind(run.id, user.sid, n, body?.kind === "photo" ? "photo" : "draw", m[1], m[2], now, strokes).run();
   return json({ ok: true, at: now });
+}
+
+// 自己某一題的手寫筆畫（另一台裝置寫的，拿來接著寫）
+async function getStrokes(env, who, url) {
+  const row = await env.CLASS_DB.prepare("SELECT at, kind, strokes FROM quiz_images WHERE run = ? AND sid = ? AND n = ?").bind(Number(url.searchParams.get("run")), who.sid, Number(url.searchParams.get("n"))).first();
+  let strokes = null;
+  try { strokes = row?.strokes ? JSON.parse(row.strokes) : null; } catch {}
+  return json({ at: row?.at ?? null, kind: row?.kind ?? null, strokes });
 }
 
 // 讀圖片：學生只能看自己的（run＋n）；老師與教室電腦用圖片編號（img）
@@ -356,6 +381,7 @@ async function away(env, user, body) {
   if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   const now = Date.now();
   // log：每次離開的 [離開時間, 回來時間]，供時間軸使用。
+  const lid = Number(body?.at) || null;   // 這一次離開的編號（作答頁用離開的時間當編號），回來時用它配對
   // 同一個人的離開、回來可能幾乎同時送到；每次都「讀出來 → 改 → 只有 log 沒被別人改過才寫回」，不然重來，避免互相蓋掉。
   for (let tries = 0; tries < 5; tries++) {
     const row = await env.CLASS_DB.prepare("SELECT log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
@@ -365,7 +391,9 @@ async function away(env, user, body) {
     let res;
     if (body?.event === "leave") {
       if (!isOpen(run, now)) return json({ ok: true });
-      if (lg.length < 200) lg.push([now, null]);
+      // 同一個人的另一台裝置（手機＋平板）還開著作答頁：只是換一台寫，不算離開
+      if (tries === 0 && user.tokenHash && await env.CLASS_DB.prepare("SELECT 1 FROM sessions WHERE email = ? AND token_hash <> ? AND quiz_seen_at > ?").bind(user.email, user.tokenHash, now - SEEN_MS).first()) return json({ ok: true, other: true });
+      if (lg.length < 200) lg.push(lid ? [now, null, lid] : [now, null]);
       res = row
         ? await env.CLASS_DB.prepare("UPDATE quiz_away SET leaves = leaves + 1, last_at = ?, log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(now, JSON.stringify(lg), run.id, user.sid, old).run()
         : await env.CLASS_DB.prepare("INSERT OR IGNORE INTO quiz_away (run, sid, leaves, away_ms, last_at, log) VALUES (?, ?, 1, 0, ?, ?)").bind(run.id, user.sid, now, JSON.stringify(lg)).run();
@@ -373,14 +401,15 @@ async function away(env, user, body) {
       if (!row) return json({ ok: true });
       // 只累加到已有的離開紀錄上；時間不超過這次作答的長度
       const ms = Math.round(Math.min(Math.max(Number(body?.ms) || 0, 0), run.closes_at - run.opened_at));
-      const k = lg.findLastIndex?.((e) => e[1] === null) ?? -1;
+      // 找到對應的那一次離開（新版作答頁會帶編號；沒有記到離開的，例如另一台裝置還開著，就不處理）
+      const k = lid ? lg.findLastIndex((e) => e[2] === lid) : lg.findLastIndex((e) => e[1] === null);
+      if (k < 0) return json({ ok: true });
       if (ms < BLIP_MS) {
         // 一下子就回來（重新整理頁面、誤觸）：不算離開，把剛剛那一筆拿掉
-        if (k < 0) return json({ ok: true });
         lg.splice(k, 1);
         res = await env.CLASS_DB.prepare("UPDATE quiz_away SET leaves = MAX(0, leaves - 1), log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(JSON.stringify(lg), run.id, user.sid, old).run();
       } else {
-        if (k >= 0) lg[k][1] = lg[k][0] + ms;
+        lg[k][1] = lg[k][0] + ms;
         res = await env.CLASS_DB.prepare("UPDATE quiz_away SET away_ms = away_ms + ?, log = ? WHERE run = ? AND sid = ? AND log IS ?").bind(ms, JSON.stringify(lg), run.id, user.sid, old).run();
       }
     } else break;
@@ -471,6 +500,7 @@ export async function handleQuiz(request, env, url, user, body, path) {
     if (path === "/quiz/away" && method === "POST") return away(env, who, body);
     if (path === "/quiz/image" && method === "POST") return saveImage(env, who, body);
     if (path === "/quiz/submit" && method === "POST") return submit(env, who, body);
+    if (path === "/quiz/strokes" && method === "GET") return getStrokes(env, who, url);
   }
   if (staff && user.course) {
     // 投影片連結登入的課堂模式只能操作那一門課

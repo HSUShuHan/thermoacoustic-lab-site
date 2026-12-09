@@ -181,6 +181,8 @@ function showGuest() {
   $("#app").classList.add("hidden");
 }
 
+let renderPending = false;
+const typingNow = () => (document.activeElement?.classList?.contains("why") ? document.activeElement : null);
 // 理由欄：一句話說明為什麼選這個答案（不計分）。還沒存的草稿放在 drafts，畫面重繪時不會不見
 const drafts = new Map();
 // 理由欄的輸入過程：每次輸入記 [距第一次輸入的毫秒, 當下字數]，連同理由一起送出
@@ -207,15 +209,15 @@ function whyBox(r, q) {
     <p class="muted small why-st" style="margin:4px 0 0">${q.myReason ? T("理由已儲存", "Reason saved") : ""}</p>`;
 }
 // 把草稿存到伺服器（要先選了選項才有地方存）
-async function saveWhy(run, n) {
+async function saveWhy(run, n, keepDraft = false) {
   const q = state.runs.find((r) => r.id === run)?.questions.find((x) => x.n === n);
   const k = dkey(run, n);
   if (!q || q.mine === null || !drafts.has(k)) return;
   const text = drafts.get(k).trim().slice(0, 300);
   const t = typing.get(k);
-  await api("/quiz/answer", { run, n, choice: q.mine, reason: text, typing: t ? { t0: Math.round(t.t0 + offset), n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
+  await api("/quiz/answer", { run, n, reasonOnly: true, reason: text, typing: t ? { t0: Math.round(t.t0 + offset), n: t.n, max: t.max, ms: t.ms, log: t.log } : undefined });
   q.myReason = text;
-  drafts.delete(k);
+  if (!keepDraft) drafts.delete(k);   // 還在打字（自動儲存）就留著草稿，畫面才不會跳回舊的
   sig = JSON.stringify(state.runs);
   const st = document.querySelector(`.why[data-run="${run}"][data-n="${n}"]`)?.closest(".q")?.querySelector(".why-st");
   if (st) st.textContent = text ? T("理由已儲存", "Reason saved") : "";
@@ -235,8 +237,12 @@ const padStore = (k) => `quiz-pad:${k}`;
 function pad(k) {
   let p = pads.get(k);
   if (!p) {
-    p = { strokes: [], hist: null, hi: 0, timer: null };
-    try { const s = JSON.parse(sessionStorage.getItem(padStore(k)) ?? "null"); if (Array.isArray(s) && s.every((x) => Array.isArray(x?.pts))) p.strokes = s; } catch {}
+    // ver：這些筆畫對應到伺服器上哪一版（存檔時間）；dirty：有還沒存上去的改動
+    p = { strokes: [], hist: null, hi: 0, timer: null, ver: undefined, dirty: false };
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(padStore(k)) ?? "null"), s = Array.isArray(raw) ? raw : raw?.s;
+      if (Array.isArray(s) && s.every((x) => Array.isArray(x?.pts))) { p.strokes = s; p.ver = Array.isArray(raw) ? undefined : raw.v; p.dirty = Boolean(raw?.d); }
+    } catch {}
     p.hist = [p.strokes];
     pads.set(k, p);
   }
@@ -244,11 +250,13 @@ function pad(k) {
 }
 function keepPad(k) {
   const p = pad(k);
-  try { p.strokes.length ? sessionStorage.setItem(padStore(k), JSON.stringify(p.strokes)) : sessionStorage.removeItem(padStore(k)); } catch {}
+  try { sessionStorage.setItem(padStore(k), JSON.stringify({ v: p.ver, d: p.dirty, s: p.strokes })); } catch {}
 }
-function commit(k, strokes, fresh = false) {
+// synced：這次是從伺服器同步下來的（另一台裝置寫的），不算本機的改動
+function commit(k, strokes, fresh = false, synced = false) {
   const p = pad(k);
   p.strokes = strokes;
+  if (!synced) p.dirty = true;
   if (fresh) { p.hist = [strokes]; p.hi = 0; }
   else { p.hist = p.hist.slice(0, p.hi + 1); p.hist.push(strokes); if (p.hist.length > 80) p.hist.shift(); p.hi = p.hist.length - 1; }
   keepPad(k);
@@ -317,13 +325,42 @@ function padStatus(run, n, zh, en, err = false) {
 }
 async function uploadImage(run, n, kind, data) {
   const q = state.runs.find((r) => r.id === run)?.questions.find((x) => x.n === n);
+  const p = pad(dkey(run, n)), sent = p.strokes;
   try {
-    const r = await api("/quiz/image", { run, n, kind, data });
+    const r = await api("/quiz/image", { run, n, kind, data, strokes: kind === "draw" && data ? sent : undefined });
     if (q) { q.myImage = r.at; q.myImageKind = r.at ? kind : null; sig = JSON.stringify(state.runs); }
+    p.ver = r.at; if (p.strokes === sent) p.dirty = false;   // 上傳途中又寫了新的就還是 dirty
+    keepPad(dkey(run, n));
     const el = $(`#sub-${run}`);
     if (el) el.innerHTML = subMsg(state.runs.find((x) => x.id === run));
     return true;
   } catch (e) { padStatus(run, n, "沒有存成功：" + e.message, "Not saved: " + e.message, true); return false; }
+}
+// 同一個人在另一台裝置（手機＋平板）寫的內容：伺服器上的版本和本機不一樣、本機又沒有還沒存的改動，就換成伺服器的
+let syncing = false;
+async function syncPads() {
+  if (syncing) return;
+  syncing = true;
+  let changed = false;
+  try {
+    for (const r of state.runs.filter(live)) for (const q of r.questions.filter((x) => x.reason === 2 || x.reason === 3)) {
+      const k = dkey(r.id, q.n), p = pad(k), at = q.myImage ?? null;
+      if (p.dirty || (sheet?.k === k && sheet.ink) || (p.ver ?? null) === at) continue;
+      if (at === null || q.myImageKind !== "draw") {          // 另一台清掉了，或換成照片
+        p.ver = at;
+        if (p.strokes.length) { commit(k, [], true, true); changed = true; } else keepPad(k);
+        continue;
+      }
+      let d;
+      try { d = await api(`/quiz/strokes?run=${r.id}&n=${q.n}`); } catch { continue; }
+      if (p.dirty || (sheet?.k === k && sheet.ink)) continue;  // 等的時候本機又寫了：以本機為準
+      p.ver = d.at ?? at;
+      if (Array.isArray(d.strokes)) { commit(k, d.strokes, true, true); changed = true; if (sheet?.k === k) sheet.sel = new Set(); } else keepPad(k);
+    }
+  } finally { syncing = false; }
+  if (!changed) return;
+  if (sheet) { drawSheet(); syncTools(); }
+  if (!typingNow()) { sig = ""; render(); sig = JSON.stringify(state.runs); } else renderPending = true;
 }
 // 手寫存檔：輸出成白底圖片，只取到有寫字的地方；太大就縮小寬度
 async function savePad(run, n) {
@@ -745,8 +782,8 @@ document.addEventListener("click", (ev) => {
   if (a === "dash") { sheet.d = sheet.d ? 0 : 1; sheet.tool = "pen"; }
   if (a === "em") sheet.em = sheet.em === "obj" ? "part" : "obj";
   if (/^e\d$/.test(a)) sheet.es = Number(a[1]);
-  if (a === "undo" && p.hi > 0) { p.strokes = p.hist[--p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
-  if (a === "redo" && p.hi < p.hist.length - 1) { p.strokes = p.hist[++p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
+  if (a === "undo" && p.hi > 0) { p.strokes = p.hist[--p.hi]; p.dirty = true; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
+  if (a === "redo" && p.hi < p.hist.length - 1) { p.strokes = p.hist[++p.hi]; p.dirty = true; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
   if (a === "clear" && p.strokes.length) {
     // 有選取：只刪選取的；沒有選取：全部清除
     commit(sheet.k, sheet.sel.size ? p.strokes.filter((x) => !sheet.sel.has(x)) : []);
@@ -815,13 +852,15 @@ document.addEventListener("click", async (ev) => {
 });
 window.addEventListener("resize", () => { drawThumbs(); if (sheet) { applyRot(); sizeSheet(); } });
 
+// 數字題還沒按送出的輸入（畫面重畫時要留著）
+const numDrafts = new Map();
 // 數字填答：公布前是輸入框，公布後顯示自己的答案與標準答案
 function numBox(r, q) {
   const u = esc(q.unit ?? "");
   if (q.answer !== null) return `<div class="numres ${q.ok ? "right" : "wrong"}">
       ${T("你的答案", "Your answer")}：${q.mine ?? "—"} ${u}${q.ok ? " ✓" : ""}<br>${T("正解", "Correct")}：${q.answer} ${u}</div>`;
   return `<form class="numf" data-run="${r.id}" data-n="${q.n}">
-      <input name="v" inputmode="decimal" autocomplete="off" value="${q.mine ?? ""}" ${live(r) ? "" : "disabled"} aria-label="answer">
+      <input name="v" inputmode="decimal" autocomplete="off" value="${esc(String(numDrafts.get(dkey(r.id, q.n)) ?? q.mine ?? ""))}" ${live(r) ? "" : "disabled"} aria-label="answer">
       <span class="u">${u}</span>
       <button class="btn" ${live(r) ? "" : "disabled"}>${T("送出", "Submit")}</button></form>
     <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已送出", "Submitted")}：${q.mine} ${u}` : ""}</p>`;
@@ -894,7 +933,13 @@ async function load() {
   }
   offset = d.now - Date.now();
   const s = JSON.stringify(d.runs);
-  if (s !== sig) { sig = s; state = d; render(); }
+  if (s !== sig) {
+    sig = s; state = d;
+    // 正在打理由的時候不重畫（重畫會讓鍵盤收起來），等離開輸入框再畫；作答結束或被鎖定例外
+    const t = typingNow();
+    if (t && state.runs.some((r) => r.id === Number(t.dataset.run) && live(r))) renderPending = true; else { renderPending = false; render(); }
+  }
+  syncPads();
   if (sheet && !state.runs.some((r) => r.id === sheet.run && live(r))) closeSheet(false);   // 作答結束或答案已鎖定
   return true;
 }
@@ -922,6 +967,7 @@ $("#app").addEventListener("submit", async (ev) => {
   if (raw === "" || !Number.isFinite(Number(raw))) return toast("請輸入數字 / Please enter a number", true);
   try {
     await api("/quiz/answer", { run, n, num: Number(raw) });
+    numDrafts.delete(dkey(run, n));
     state.runs.find((r) => r.id === run).questions.find((x) => x.n === n).mine = Number(raw);
     sig = ""; render(); sig = JSON.stringify(state.runs);
     toast(`已送出 Submitted：${raw}`);
@@ -942,11 +988,8 @@ $("#app").addEventListener("click", async (ev) => {
       if (q.kind === "num") {
         const f = document.querySelector(`.numf[data-run="${r.id}"][data-n="${q.n}"]`);
         const raw = f?.v.value.replace(/,/g, "").trim() ?? "";
-        if (raw !== "" && Number.isFinite(Number(raw))) { await api("/quiz/answer", { run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); }
-      } else if (q.mine !== null) {
-        await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
-        await saveWhy(r.id, q.n);
-      }
+        if (raw !== "" && Number.isFinite(Number(raw)) && Number(raw) !== q.mine) { await api("/quiz/answer", { run: r.id, n: q.n, num: Number(raw) }); q.mine = Number(raw); numDrafts.delete(dkey(r.id, q.n)); }
+      } else if (q.mine !== null) await saveWhy(r.id, q.n);   // 選項點的時候就存了，這裡只補存還沒存的理由（不重送選項，免得蓋掉另一台裝置剛改的）
       if ((q.reason === 2 || q.reason === 3) && pad(dkey(r.id, q.n)).strokes.length) await savePad(r.id, q.n);
     }
     const res = await api("/quiz/submit", { run: r.id });
@@ -959,12 +1002,23 @@ $("#app").addEventListener("click", async (ev) => {
   b.disabled = false;
 });
 $("#app").addEventListener("input", (ev) => {
+  const nf = ev.target.closest(".numf");
+  if (nf) return void numDrafts.set(dkey(Number(nf.dataset.run), Number(nf.dataset.n)), nf.v.value);
   const t = ev.target.closest(".why");
   if (!t) return;
   const k = dkey(Number(t.dataset.run), Number(t.dataset.n));
   if (!typing.has(k)) typing.set(k, { t0: Date.now(), prev: [...(t.defaultValue ?? "")].length, n: 0, max: 0, ms: 0, log: [] });
   logTyping(k, [...t.value].length);
   drafts.set(k, t.value);
+  // 停筆 2 秒自動儲存（另一台裝置也看得到），離開輸入框時還會再存一次
+  clearTimeout(whyTimers.get(k));
+  whyTimers.set(k, setTimeout(() => saveWhy(Number(t.dataset.run), Number(t.dataset.n), true).catch(() => {}), 2000));
+});
+const whyTimers = new Map();
+// 離開輸入框：補上打字期間延後的重畫
+$("#app").addEventListener("focusout", (ev) => {
+  if (!ev.target.closest?.(".why") || !renderPending) return;
+  setTimeout(() => { if (renderPending && !typingNow()) { renderPending = false; sig = ""; render(); sig = JSON.stringify(state.runs); } }, 300);
 });
 // 符號鍵：pointerdown 攔下預設行為，焦點留在理由欄、鍵盤不會收起來（滑動符號列不受影響）；
 // 真的點下去（click）才插入，所以左右滑動時不會誤插。插在游標位置，再當成一次輸入（草稿與輸入紀錄照常）
@@ -994,7 +1048,7 @@ const noPaste = (ev) => {
 // 離開理由欄時自動儲存
 $("#app").addEventListener("change", (ev) => {
   const t = ev.target.closest(".why");
-  if (t) saveWhy(Number(t.dataset.run), Number(t.dataset.n)).catch((e) => toast(e.message, true));
+  if (t) { clearTimeout(whyTimers.get(dkey(Number(t.dataset.run), Number(t.dataset.n)))); saveWhy(Number(t.dataset.run), Number(t.dataset.n)).catch((e) => toast(e.message, true)); }
 });
 $("#login").onclick = () => { location.href = "/api/class/auth/login?next=/class/quiz"; };
 
@@ -1008,9 +1062,9 @@ document.addEventListener("visibilitychange", () => {
     if (!leftRuns.length) return;
     leftAt = now;
     try { sessionStorage.setItem("quiz-left", JSON.stringify({ at: now, runs: leftRuns.map((r) => ({ id: r.id, closesAt: r.closesAt })) })); } catch {}
-    leftRuns.forEach((r) => report({ run: r.id, event: "leave" }));
+    leftRuns.forEach((r) => report({ run: r.id, event: "leave", at: leftAt }));
   } else if (leftAt !== null) {
-    leftRuns.forEach((r) => report({ run: r.id, event: "back", ms: Math.max(0, Math.min(now, r.closesAt) - leftAt) }));
+    leftRuns.forEach((r) => report({ run: r.id, event: "back", at: leftAt, ms: Math.max(0, Math.min(now, r.closesAt) - leftAt) }));
     leftAt = null;
     try { sessionStorage.removeItem("quiz-left"); } catch {}
     load();
@@ -1033,7 +1087,7 @@ document.addEventListener("visibilitychange", () => {
     const left = JSON.parse(sessionStorage.getItem("quiz-left") ?? "null");
     sessionStorage.removeItem("quiz-left");
     const now = Date.now() + offset;
-    left?.runs.forEach((r) => report({ run: r.id, event: "back", ms: Math.max(0, Math.min(now, r.closesAt) - left.at) }));
+    left?.runs.forEach((r) => report({ run: r.id, event: "back", at: left.at, ms: Math.max(0, Math.min(now, r.closesAt) - left.at) }));
   } catch {}
   // 每 3 秒更新（切到背景時暫停）
   setInterval(() => { if (!document.hidden) load(); }, 3000);
