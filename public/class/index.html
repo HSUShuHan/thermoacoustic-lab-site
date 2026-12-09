@@ -7,8 +7,11 @@
 <title>實驗作業選題｜熱聲實驗室課堂系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
 <link rel="stylesheet" href="/class/class.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 <script src="/class/i18n.js"></script>
+<script src="/class/math.js"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -119,7 +122,7 @@ function renderCourse(c) {
     return `<div class="topic${isMine ? " is-mine" : ""}">
       <div><span class="id">${esc(t.id)}</span><span class="t">${esc(t.title)}</span></div>
       <div class="g">${L("器材：", "Equipment: ")}${esc(t.gear)}</div>
-      <div class="p">${L("你的參數：", "Your parameter: ")}${esc(t.preview)}</div>
+      <div class="p">${L("你的參數：", "Your parameter: ")}${mathify(t.preview)}</div>
       <div class="right">
         <span class="seats${left <= 0 ? " full" : ""}">${left <= 0 ? L("額滿", "Full") : L(`剩 ${left} 名`, `${left} left`)}${L("（", " (")}${t.taken}/${t.capacity}${L("）", ")")}</span>
         ${btn}
@@ -152,9 +155,9 @@ function renderCourse(c) {
         <div class="muted small">${L("你登記的題目", "Your registered topic")}</div>
         <h3 style="margin-top:4px"><span class="id" style="font-family:var(--font-mono)">${esc(mine.id)}</span> ${esc(mine.title)}</h3>
         <div class="muted small">${L("器材：", "Equipment: ")}${esc(mine.gear)}</div>
-        <div class="param">${esc(L(mine.param.text, mine.param.textEn ?? mine.param.text))}</div>
-        <div class="muted small">${L(`N = 學號末兩碼 ${String(mine.param.N).padStart(2, "0")}，末一碼 ${mine.param.d}。實驗影片中必須看得到這個值；實作值與指定值相差 ±10% 內視為符合，計算一律用實測值。`,
-          `N = last two digits of your student ID (${String(mine.param.N).padStart(2, "0")}); last digit d = ${mine.param.d}. This value must be visible in your experiment video. Within ±10% of the assigned value counts as matching; always calculate with your measured values.`)}</div>
+        <div class="param">${mathify(L(mine.param.text, mine.param.textEn ?? mine.param.text))}</div>
+        <div class="muted small">${L(`${mathify.tex("N")} = 學號末兩碼 ${String(mine.param.N).padStart(2, "0")}，末一碼 ${mine.param.d}。實驗影片中必須看得到這個值；實作值與指定值相差 ±10% 內視為符合，計算一律用實測值。`,
+          `${mathify.tex("N")} = last two digits of your student ID (${String(mine.param.N).padStart(2, "0")}); last digit ${mathify.tex("d")} = ${mine.param.d}. This value must be visible in your experiment video. Within ±10% of the assigned value counts as matching; always calculate with your measured values.`)}</div>
         ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">${L("取消登記", "Cancel registration")}</button>
           <span class="muted small">${L("要換題可以直接在下方按「換成這題」，原題名額會釋出。", "To change topics, press “Switch to this” below; your old seat is released.")}</span></p>` : ""}
       </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(c.labUrl)}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
@@ -275,6 +278,8 @@ document.addEventListener("click", async (ev) => {
 });
 
 load();
+// KaTeX 是 defer 載入；第一次畫面若搶在它之前，載入後重畫一次
+window.addEventListener("load", () => { if (mathify.missed) { mathify.missed = false; load(); } });
 </script>
 </body>
 </html>

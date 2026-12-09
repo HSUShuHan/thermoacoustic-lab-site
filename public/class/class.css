@@ -54,6 +54,7 @@ h3 { font-size: 17px; margin: 20px 0 8px; }
 .topic .id { font-family: var(--font-mono); font-weight: 500; color: var(--brand-800); margin-right: 6px; }
 .topic .t { font-weight: 500; color: var(--brand-800); }
 .topic .g, .topic .p { grid-column: 1; font-size: 13px; color: var(--gray-500); }
+.param .katex, .topic .p .katex { font-size: 1.1em; }
 .topic .right { grid-row: 1 / span 3; grid-column: 2; text-align: right; }
 .seats { display: block; font-size: 12px; color: var(--gray-500); margin-bottom: 4px; white-space: nowrap; }
 .seats.full { color: var(--accent-700); }
