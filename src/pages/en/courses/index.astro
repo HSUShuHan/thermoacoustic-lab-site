@@ -16,8 +16,10 @@ const courses = all
     hasEn: enBySlug.has(c.slug),
   }))
   .sort((a, b) => {
-    if (a.data.semester !== b.data.semester)
-      return b.data.semester.localeCompare(a.data.semester);
+    // Upcoming offerings sort by the semester they start in, ahead of the current semester
+    const sa = a.data.upcoming?.semester ?? a.data.semester;
+    const sb = b.data.upcoming?.semester ?? b.data.semester;
+    if (sa !== sb) return sb.localeCompare(sa);
     return a.data.order - b.data.order;
   });
 
@@ -53,7 +55,12 @@ const levelLabel: Record<string, string> = {
             class="block h-full rounded border border-brand-200 bg-white p-5 transition hover:border-brand-800"
           >
             <p class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="font-mono text-gray-500">{c.data.semester}</span>
+              <span class="font-mono text-gray-500">{c.data.upcoming?.semester ?? c.data.semester}</span>
+              {c.data.upcoming && (
+                <span class="rounded border border-accent-500 px-2 py-0.5 font-medium text-accent-600">
+                  Upcoming
+                </span>
+              )}
               <span class="rounded bg-brand-50 px-2 py-0.5 font-medium text-brand-700">
                 {levelLabel[c.data.level]}
               </span>
@@ -74,8 +81,10 @@ const levelLabel: Record<string, string> = {
               {c.data.title_en ?? c.data.title_zh}
             </h2>
             <p class="mt-0.5 text-sm text-brand-500">{c.data.title_zh}</p>
-            {c.data.time_zh && (
-              <p class="mt-2 text-sm text-gray-500">{c.data.time_zh}</p>
+            {(c.data.upcoming?.time_zh ?? c.data.time_zh) && (
+              <p class="mt-2 text-sm text-gray-500">
+                {[c.data.upcoming?.time_zh ?? c.data.time_zh, c.data.upcoming?.room].filter(Boolean).join(" · ")}
+              </p>
             )}
             <p class="mt-2 text-xs text-gray-500">
               Offered: {[

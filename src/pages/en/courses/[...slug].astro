@@ -50,7 +50,7 @@ const materials = (item.data.materials ?? []).slice().sort(
 
 <BaseLayout
   lang="en"
-  title={`${item.data.title_en ?? item.data.title_zh} (${item.data.semester})`}
+  title={`${item.data.title_en ?? item.data.title_zh} (${item.data.upcoming?.semester ?? item.data.semester})`}
   description={item.data.summary}
 >
   <article class="py-8">
@@ -70,6 +70,14 @@ const materials = (item.data.materials ?? []).slice().sort(
       )}
       <span>Instructor: Shu-Han Hsu</span>
     </p>
+    {item.data.upcoming && (
+      <p class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-accent-500 pl-3 text-sm text-brand-900">
+        <span class="font-medium">Upcoming: <span class="font-mono">{item.data.upcoming.semester}</span></span>
+        {item.data.upcoming.class_zh && <span>{item.data.upcoming.class_zh}</span>}
+        {item.data.upcoming.time_zh && <span>{item.data.upcoming.time_zh}</span>}
+        {item.data.upcoming.room && <span>{item.data.upcoming.room}</span>}
+      </p>
+    )}
     <p class="mt-1 text-xs text-gray-500">
       {item.data.active && `This page reflects the ${item.data.semester} semester. `}
       Semesters taught:

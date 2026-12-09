@@ -7,11 +7,145 @@ past_semesters: ["113-2"]
 instructor: "許書涵"
 requirement: "elective"
 level: "undergrad"
-order: 6
-summary: "大學部熱機學。本頁提供歷年成績統計。"
+credits: 3
+order: 1
+upcoming:
+  semester: "115-2"
+  class_zh: "機械三甲、三乙合開"
+  time_zh: "星期四 第 2–4 節（09:10–12:00）"
+  room: "綜合科館 428"
+summary: "大三專業選修。前半學期學熱機循環，後半學期分組做一台液柱活塞史特靈引擎，用手機和 Tracker 量出它的 P–V 圖。"
 ---
 
 import GradeHistograms from "~/components/GradeHistograms.astro";
+
+> **115-2 開課（2027 年 2 月起）。** 機械系大三專業選修，3 學分，星期四上午連上三節。建議先修過熱力學。
+
+## 這門課在做什麼
+
+熱力學課本裡算過很多理想循環，但很少人看過一台真的引擎畫出來的 $P$-$V$ 圖。這門課前半學期把熱機循環的理論補齊，後半學期分組做一台**液柱活塞史特靈引擎（Fluidyne）**，讓它動起來，再量出它的 $P$-$V$ 圖。
+
+<figure>
+  <div class="grid w-full max-w-3xl items-center gap-x-12 gap-y-8 sm:grid-cols-[300px_1fr]">
+    <img class="mx-auto" src="/images/courses/heat-engines/fluidyne-west.svg" alt="液柱活塞史特靈引擎示意圖，編號 1 到 7 標出加熱端、冷卻端、氣體通道、移氣器、儲液槽、輸出管與輸出管開口" width="478" height="800" style="width:100%;max-width:300px;height:auto" />
+    <div class="grid gap-4 text-left">
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-600 text-xs font-semibold text-white">1</span><div><div class="font-medium text-brand-900">加熱端<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">HOT</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">氣體在這裡受熱，壓力升高。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-700 text-xs font-semibold text-white">2</span><div><div class="font-medium text-brand-900">冷卻端<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">COLD</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">氣體在這裡放熱，壓力降低。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">3</span><div><div class="font-medium text-brand-900">氣體通道<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">GAS DUCT</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">連通兩端，氣體在冷熱之間來回。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">4</span><div><div class="font-medium text-brand-900">移氣器<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">DISPLACER</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">兩支管裡的水柱。液面一升一降，把氣體推向熱端或冷端。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">5</span><div><div class="font-medium text-brand-900">儲液槽<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">RESERVOIR</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">讓各支水柱在底部相通。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">6</span><div><div class="font-medium text-brand-900">輸出管<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">OUTPUT LINE</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">管內水柱被壓力推著來回，是輸出功的活塞。盤在槽裡是為了加長水柱。</div></div></div>
+      <div class="flex gap-3"><span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">7</span><div><div class="font-medium text-brand-900">輸出管開口<span class="ml-2 text-xs font-normal tracking-wider text-gray-400">OPEN END</span></div><div class="mt-0.5 text-sm leading-relaxed text-gray-600">通大氣；接上逆止閥就能抽水。</div></div></div>
+    </div>
+  </div>
+  <figcaption>這門課要做的引擎和各部位的功能。重繪自 C. D. West, <em>Liquid Piston Stirling Engines</em> (1983), Fig. 2.12。</figcaption>
+</figure>
+
+<figure>
+  <img src="/images/courses/heat-engines/fluidyne-pump.jpg" alt="接上抽水系統的液柱活塞史特靈引擎" width="892" height="906" loading="lazy" style="max-width:min(100%,520px);height:auto" />
+  <figcaption>實驗室照這個構型做出來的 Fluidyne。玻璃罐就是儲液槽，管裡的水柱就是活塞：加熱其中一側後水柱會自己來回振盪。輸出管接上逆止閥就能抽水。</figcaption>
+</figure>
+
+## 你會做的三件事
+
+### 1. 做出一台會動的引擎
+
+<div class="mt-4 grid items-start gap-6 sm:grid-cols-[1fr_240px]">
+  <div>
+    <p class="!mt-0">材料是玻璃管、玻璃罐、PVC 軟管和 AB 膠，五金行和網路上都買得到。沒有金屬活塞，也不用車床。</p>
+    <ul>
+      <li><strong>A 加熱端</strong>：纏電熱絲的那一側，裡面的空氣受熱膨脹。</li>
+      <li><strong>B 冷卻端</strong>：保持室溫的那一側。</li>
+      <li><strong>C 壓力計</strong>：另一根連通的管子，用液面高度差讀出壓力。</li>
+    </ul>
+    <p>引擎是透明的，哪裡在動、動多快，眼睛就看得到。</p>
+  </div>
+  <figure class="!my-0">
+    <img src="/images/courses/heat-engines/fluidyne-labeled.jpg" alt="標示加熱端 A、冷卻端 B 與壓力計 C 的 Fluidyne" width="572" height="723" loading="lazy" />
+  </figure>
+</div>
+
+### 2. 用手機量它
+
+不用壓力感測器。用手機把水柱的振盪錄下來，再用免費軟體 **Tracker** 逐格追蹤液面的位置：
+
+- 液面高度換算成氣體體積 $V(t)$。
+- 壓力計的液面高度差 $\Delta h$ 換算成壓力 $P=\rho g\,\Delta h$。
+
+<figure>
+  <a href="/images/courses/heat-engines/tracker-ui.jpg" target="_blank" rel="noopener"><img src="/images/courses/heat-engines/tracker-ui.jpg" alt="Tracker 介面：左邊是影片與追蹤點，右邊是位置對時間的圖和數據表" width="1900" height="1055" loading="lazy" /></a>
+  <figcaption>Tracker 的畫面。左邊是錄下來的影片（橫放），標出加熱端、冷卻端和壓力計三個液面；右邊是液面位置對時間的圖和逐格的數據，可以直接匯出。</figcaption>
+</figure>
+
+振盪頻率也可以和理論比。最上面那台接抽水系統的引擎，理論值是 $1.56\ \text{Hz}$，量到 $1.47\ \text{Hz}$，相差約 $6\%$。
+
+### 3. 畫出 $P$-$V$ 圖，找出損失在哪
+
+把 Tracker 匯出的數據讀進 **MATLAB**，算出 $P(t)$ 和 $V(t)$ 再畫圖。課程會提供範例程式，從讀檔、換算、畫圖到算面積都有，照著改就能用。
+
+<figure>
+  <a href="/images/courses/heat-engines/matlab-ui.png" target="_blank" rel="noopener"><img src="/images/courses/heat-engines/matlab-ui.png" alt="MATLAB 介面：編輯器裡的後處理程式碼與工作區變數" width="2321" height="1290" loading="lazy" /></a>
+  <figcaption>MATLAB 的畫面。中間是後處理的程式碼：讀入數據、畫液面高度和壓力對時間的圖；右邊是算出來的變數。</figcaption>
+</figure>
+
+$P$-$V$ 圖上曲線圍起來的面積就是每個循環的功，$W=\oint P\,dV$，也就是課本裡那個積分。
+
+<div class="mt-6 grid gap-6 sm:grid-cols-2">
+  <figure class="!my-0">
+    <img src="/images/courses/heat-engines/pv-cold.png" alt="冷卻端實測 P–V 圖，9 個循環" width="1400" height="1057" loading="lazy" />
+    <figcaption>冷卻端，9 個循環：對外作功 $+184\ \mu\text{J}$。</figcaption>
+  </figure>
+  <figure class="!my-0">
+    <img src="/images/courses/heat-engines/pv-hot.png" alt="加熱端實測 P–V 圖，9 個循環" width="1400" height="1052" loading="lazy" />
+    <figcaption>加熱端，9 個循環：$-131\ \mu\text{J}$。</figcaption>
+  </figure>
+</div>
+
+兩邊相加，9 個循環的淨功只有約 $53\ \mu\text{J}$。真實的圖和理想史特靈循環差很多：為什麼差、損失在哪、怎麼改機器讓它變好，就是期末專題要回答的問題。
+
+## 16 週進度
+
+| 週次 | 內容 |
+|---|---|
+| 1 | 課程說明、熱力學第一與第二定律複習 |
+| 2–3 | 氣體動力循環：Otto、Diesel、Stirling |
+| 4 | 液柱引擎理論：水柱為什麼會自己振盪、振盪頻率怎麼算 |
+| 5–6 | 蒸氣循環與冷凍循環重點、濕空氣 |
+| 7 | 量測方法：液柱壓力計、Tracker、頻譜分析 |
+| **8** | **期中考**（第 1–7 週的理論） |
+| 9–10 | 實作：加工、組裝、讓引擎起振 |
+| 11–12 | 實作：架設量測、拍攝、畫出 $P$-$V$ 圖 |
+| 13–14 | 實作：找出損失來源、改機驗證、自選主題 |
+| **15–16** | **期末發表**：實機展演與簡報 |
+
+第 1–8 週在教室（綜合科館 428）上課，第 9–14 週在實驗室實作。
+
+## 成績
+
+| 項目 | 比例 | 說明 |
+|---|---|---|
+| 期中考 | 40% | 第 8 週筆試，考第 1–7 週的理論 |
+| 每週實作紀錄（個人） | 15% | 第 9–14 週，每週交當週做了什麼、量到什麼 |
+| 期末展演與口頭問答（個人） | 15% | 實機展演，每個人都要回答問題 |
+| 書面報告（小組） | 30% | 看三件事：引擎做得好不好、量測數據的品質、誤差分析的邏輯 |
+
+期末實作專題合計 60%。引擎最後沒有持續運轉也可以拿高分，只要能用量到的數據說清楚原因並提出修正方法。
+
+## 要準備什麼
+
+- 一支能錄影的手機。
+- 一台筆電，裝 [Tracker](https://opensourcephysics.github.io/tracker-website/)（免費）和 MATLAB。MATLAB 學校有全校授權：登入校園入口網站，從「資訊系統」進「校園授權軟體」下載，或用「北科軟體雲」線上使用。
+- 課本：Çengel & Boles, *Thermodynamics: An Engineering Approach*，就是熱力學用的那一本。
+- 實作週會用到鑽孔和加熱設備，要先上安全講習，操作時戴護目鏡和手套。
+
+## 教學研究說明
+
+這門課配合教育部教學實踐研究計畫。學期初和學期末各有一份概念量表和問卷。要不要讓自己的資料納入研究由你決定，**和成績完全無關**；學期初的量表不計分。
+
+## 延伸閱讀
+
+- C. D. West, *Liquid Piston Stirling Engines*, Van Nostrand Reinhold, 1983。Fluidyne 的原典。
+- 江承澔，〈[可透視液柱活塞史特靈引擎教具之設計與製作](https://hdl.handle.net/11296/c82wf2)〉，國立臺北科技大學碩士論文，2024。本頁的照片和 $P$-$V$ 圖出自這篇論文與實驗室機台。
 
 ## 歷年成績統計
 

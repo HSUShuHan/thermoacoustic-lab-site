@@ -140,6 +140,16 @@ const courses = defineCollection({
     // 過去開授的學期（不含本學期，如 ["114-1"]）；頁面與卡片顯示「已開授學期」
     past_semesters: z.array(z.string()).default([]),
     time_zh: z.string().optional(),
+    // 課表已公布、尚未開學的下一次開課：列表頁排到最上面，卡片與內頁標「即將開課」。
+    // 開學後把 semester 改成該學期、active 改回 true、原學期移進 past_semesters，並刪掉這一段。
+    upcoming: z
+      .object({
+        semester: z.string(),
+        class_zh: z.string().optional(),
+        time_zh: z.string().optional(),
+        room: z.string().optional(),
+      })
+      .optional(),
     summary: z.string().optional(),
     order: z.number().default(100),
     instructor: z.string(),
