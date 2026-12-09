@@ -93,6 +93,7 @@ main.stage { flex: 1; display: flex; flex-direction: column; padding: 2vh 3vw; m
           <option value="2">手寫或拍照（不能打字）</option>
           <option value="0">不用</option>
         </select></label>
+      <label class="dur" title="不勾：學生按「送出答案」後不能再改；勾：截止前可以一直改。作答中也可以用下面的按鈕切換"><input type="checkbox" id="allow-edit" style="width:auto;margin:0 .3em 0 0">可多次更改答案<span class="en" style="display:inline;margin:0 0 0 .4em;font-size:.8em">Allow changes</span></label>
       <button class="btn" id="start">開始作答<span class="en">Start</span></button>
     </div>
     <div id="idle" class="state" style="margin-top:6vh">選好題組後按「開始作答」。學生用手機掃 QR，或打開 <b>thermoacoustictw.org/class</b> 點「快問快答」。
@@ -230,9 +231,9 @@ function render(d) {
   $("#qrbox").classList.toggle("hidden", !r.open);
   $("#answered").innerHTML = `${d.answered}<small> / ${d.total}</small>`;
   $("#answered").parentElement.classList.remove("hidden");
-  $("#away").innerHTML = d.away ? `作答中離開頁面：${d.away} 人<span class="en" style="display:inline;margin-left:.5em">left the page: ${d.away}</span>` : "";
+  $("#away").innerHTML = (r.open ? `已按「送出答案」：${d.submitted ?? 0} 人<span class="en" style="display:inline;margin:0 1.2em 0 .5em">submitted: ${d.submitted ?? 0}</span>` : "") + (d.away ? `作答中離開頁面：${d.away} 人<span class="en" style="display:inline;margin-left:.5em">left the page: ${d.away}</span>` : "");
   $("#controls").innerHTML = r.open
-    ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button>${d.questions.some((q) => q.reason) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}`
+    ? `<button class="btn" data-act="close">結束作答<span class="en">Close</span></button><button class="btn outline" data-act="bars">${showBars ? "隱藏分布<span class=\"en\">Hide results</span>" : "顯示分布<span class=\"en\">Show results</span>"}</button><button class="btn outline" data-act="edit" title="關：學生按「送出答案」後不能再改；開：截止前可以一直改">可多次更改答案：${r.allowEdit ? "開" : "關"}<span class="en">Allow changes: ${r.allowEdit ? "on" : "off"}</span></button>${d.questions.some((q) => q.reason) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}`
     : `${r.revealed ? "" : `<button class="btn" data-act="reveal">公布答案<span class="en">Reveal answers</span></button>`}${d.questions.some((q) => q.reasons?.length) ? `<button class="btn outline" data-act="why">${showWhy ? "隱藏理由<span class=\"en\">Hide reasons</span>" : "顯示理由<span class=\"en\">Show reasons</span>"}</button>` : ""}<button class="btn outline" data-act="reopen">重新開放 <span class="mins">${minutes()}</span> 分鐘<span class="en">Reopen</span></button><button class="btn outline" data-act="next">換下一組<span class="en">Next set</span></button>`;
   $("#qs").classList.toggle("hidebars", r.open && !showBars);
   const html = d.questions.map((q) => {
@@ -278,6 +279,13 @@ document.addEventListener("click", async (ev) => {
   if (act === "bars") { showBars = !showBars; return last && render(last); }
   if (act === "why") { showWhy = !showWhy; return last && render(last); }
   if (act === "start") return startSet($("#set").value);
+  if (act === "edit") {
+    // 作答中切換「可多次更改答案」；勾選框跟著變，下一輪沿用
+    const allow = !last?.run?.allowEdit;
+    try { await api("/quiz/edit", { id: current, allow }); } catch (e) { return toast(e.message, true); }
+    $("#allow-edit").checked = allow; try { localStorage.setItem("quiz-allow-edit", allow ? "1" : "0"); } catch {}
+    return refresh();
+  }
   if (act === "next") { await loadSets(); return showPreview($("#set").value); }
   try { await api(`/quiz/${act}`, { id: current, minutes: minutes() }); } catch (e) { return toast(e.message, true); }
   if (act === "close") showBars = false;
@@ -285,6 +293,9 @@ document.addEventListener("click", async (ev) => {
 });
 
 $("#start").onclick = () => startSet($("#set").value);
+// 「可多次更改答案」：記住上次的選擇（預設不勾＝送出後鎖定）
+try { $("#allow-edit").checked = localStorage.getItem("quiz-allow-edit") === "1"; } catch {}
+$("#allow-edit").onchange = () => { try { localStorage.setItem("quiz-allow-edit", $("#allow-edit").checked ? "1" : "0"); } catch {} };
 // 換題組：沒有作答進行中就預覽新題組
 $("#set").onchange = () => { if (!last?.run?.open) showPreview($("#set").value); };
 $("#why-mode").onchange = () => { if (previewing) showPreview($("#set").value); };
@@ -335,7 +346,7 @@ function syncSet() {
 
 async function startSet(set) {
   if (!set) return;
-  try { const r = await api("/quiz/open", { set, minutes: minutes(), reasonMode: $("#why-mode").value === "" ? null : Number($("#why-mode").value) }); current = r.id; showBars = false; showWhy = false; previewing = false; } catch (e) { return toast(e.message, true); }
+  try { const r = await api("/quiz/open", { set, minutes: minutes(), reasonMode: $("#why-mode").value === "" ? null : Number($("#why-mode").value), allowEdit: $("#allow-edit").checked }); current = r.id; showBars = false; showWhy = false; previewing = false; } catch (e) { return toast(e.message, true); }
   $("#answered").parentElement.classList.remove("hidden");
   refresh();
 }

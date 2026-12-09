@@ -155,9 +155,11 @@ function logTyping(k, len) {
   if (t.log.length < 600) t.log.push([ms, len]);
 }
 const dkey = (run, n) => `${run}|${n}`;
+// 還能不能改答案：作答中，而且沒有被鎖定（老師沒開「可多次更改答案」時，按過「送出答案」就鎖定）
+const live = (r) => r.open && !r.locked;
 function whyBox(r, q) {
   const text = drafts.get(dkey(r.id, q.n)) ?? q.myReason ?? "";
-  if (!r.open) return text ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b>${esc(text)}</p>` : "";
+  if (!live(r)) return text ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b>${esc(text)}</p>` : "";
   return `<label class="whylabel">${T("理由（一句話說明為什麼）", "Reason (one sentence: why?)")}
     <textarea class="why" data-run="${r.id}" data-n="${q.n}" rows="2" maxlength="300" autocomplete="off" placeholder="${T("例如：因為…所以…", "e.g. Because …")}">${esc(text)}</textarea></label>
     <p class="muted small why-st" style="margin:4px 0 0">${q.myReason ? T("理由已儲存", "Reason saved") : ""}</p>`;
@@ -184,7 +186,7 @@ const pad = (k) => pads.get(k) ?? pads.set(k, { strokes: [], timer: null }).get(
 function drawBox(r, q) {
   const k = dkey(r.id, q.n);
   const saved = q.myImage ? `/api/class/quiz/image?run=${r.id}&n=${q.n}&v=${q.myImage}` : "";
-  if (!r.open) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
+  if (!live(r)) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
   const photo = q.myImageKind === "photo" && !pad(k).strokes.length;
   return `<div class="pad" data-run="${r.id}" data-n="${q.n}">
     <span class="whylabel">${T("理由：請手寫或拍照（這題不能打字）", "Reason: handwrite or take a photo (no typing)")}</span>
@@ -380,9 +382,9 @@ function numBox(r, q) {
   if (q.answer !== null) return `<div class="numres ${q.ok ? "right" : "wrong"}">
       ${T("你的答案", "Your answer")}：${q.mine ?? "—"} ${u}${q.ok ? " ✓" : ""}<br>${T("正解", "Correct")}：${q.answer} ${u}</div>`;
   return `<form class="numf" data-run="${r.id}" data-n="${q.n}">
-      <input name="v" inputmode="decimal" autocomplete="off" value="${q.mine ?? ""}" ${r.open ? "" : "disabled"} aria-label="answer">
+      <input name="v" inputmode="decimal" autocomplete="off" value="${q.mine ?? ""}" ${live(r) ? "" : "disabled"} aria-label="answer">
       <span class="u">${u}</span>
-      <button class="btn" ${r.open ? "" : "disabled"}>${T("送出", "Submit")}</button></form>
+      <button class="btn" ${live(r) ? "" : "disabled"}>${T("送出", "Submit")}</button></form>
     <p class="muted small" style="margin:6px 0 0">${q.mine !== null ? `${T("已送出", "Submitted")}：${q.mine} ${u}` : ""}</p>`;
 }
 
@@ -415,7 +417,9 @@ function render() {
   }
   $("#app").innerHTML = runs.map((r) => {
     const status = r.open
-      ? `<div class="note ok">${L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")}
+      ? `<div class="note ok">${r.allowEdit
+          ? L("作答中：選擇題點一個選項，數字題輸入後按「送出」；截止前都可以改。", "Answering: tap one option, or type a number and press Submit; you can change it until time is up.")
+          : L("作答中：選擇題點一個選項，數字題輸入後按「送出」。全部答完按最下面的「送出答案」，<b>送出後就不能再改</b>。", "Answering: tap one option, or type a number and press Submit. When you are done, press “Submit answers” at the bottom. <b>You cannot change your answers after that.</b>")}
           <div style="margin-top:6px;font-weight:600">${T("剩餘時間", "Time left")} <span class="left" data-closes="${r.closesAt}" style="font-family:var(--font-mono);font-size:1.25em">${mmss(r.closesAt - (Date.now() + offset))}</span></div></div>`
       : r.revealed
         ? `<div class="card mine"><div class="muted small">${L("你的得分", "Your score")}</div><div class="score">${r.score} / ${r.full}</div></div>`
@@ -426,7 +430,7 @@ function render() {
         const chosen = q.mine === i;
         const cls = q.answer === null ? "" : i === q.answer ? " right" : chosen ? " wrong" : "";
         const tag = q.answer === null ? "" : i === q.answer ? (chosen ? T("正解 · 你的答案", "Correct · your answer") : T("正解", "Correct")) : chosen ? T("你的答案", "Your answer") : "";
-        return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${r.open ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
+        return `<button class="opt${cls}" data-run="${r.id}" data-n="${q.n}" data-c="${i}" aria-pressed="${chosen}" ${live(r) ? "" : "disabled"}>${fmt(o)}${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
       }).join("")}
       ${q.reason === 2 ? drawBox(r, q) : q.reason ? whyBox(r, q) : ""}
     </div>`).join("");
@@ -435,8 +439,9 @@ function render() {
       <p class="muted small">${L("題目以投影片為準，這裡的文字方便對照。", "The slide on the screen is the official version of each question; the text here is for reference.")}</p>
       ${r.open ? `<p class="muted small">${L("作答期間請留在這個頁面：離開頁面（切換 App 或分頁）的次數與時間會記錄下來，理由欄的輸入過程也會記錄。老師看得到。", "Stay on this page while answering: the number of times and how long you leave it (switching apps or tabs) are recorded, as is how you type in the reason field, and both are visible to the instructor.")}</p>` : ""}
       <div class="card">${qs}</div>
-      ${r.open ? `<div class="submitbar"><button class="btn lg" data-submit="${r.id}">${T("送出答案", "Submit answers")}</button>
-        <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r)}</p></div>` : ""}</section>`;
+      ${r.open && r.locked ? `<div class="note ok">${L(`✓ 已送出 ${done(r)}/${r.questions.length} 題，答案已鎖定。老師開放更改後才能再改。`, `✓ Submitted ${done(r)}/${r.questions.length}. Your answers are locked unless the instructor allows changes.`)}</div>`
+        : r.open ? `<div class="submitbar"><button class="btn lg" data-submit="${r.id}">${T("送出答案", "Submit answers")}</button>
+        <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r, r.submitted)}</p></div>` : ""}</section>`;
   }).join("");
   tex($("#app"));
   setupPads();
@@ -486,6 +491,11 @@ $("#app").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-submit]");
   if (!b) return;
   const r = state.runs.find((x) => x.id === Number(b.dataset.submit));
+  if (!r.allowEdit) {
+    // 這一輪送出後不能再改：先確認
+    const left = r.questions.length - r.questions.filter((q) => q.mine !== null || (q.kind === "num" && (document.querySelector(`.numf[data-run="${r.id}"][data-n="${q.n}"]`)?.v.value ?? "").trim() !== "")).length;
+    if (!confirm(left ? `還有 ${left} 題沒作答。送出後不能再改，確定送出？\nYou have ${left} unanswered question(s). You cannot change your answers after submitting. Submit?` : "送出後不能再改，確定送出？\nYou cannot change your answers after submitting. Submit?")) return;
+  }
   b.disabled = true;
   try {
     for (const q of r.questions) {
@@ -500,6 +510,9 @@ $("#app").addEventListener("click", async (ev) => {
       const box = document.querySelector(`.pad[data-run="${r.id}"][data-n="${q.n}"]`), pp = pads.get(dkey(r.id, q.n));
       if (box && pp?.strokes.length) { clearTimeout(pp.timer); await savePad(box); }
     }
+    const res = await api("/quiz/submit", { run: r.id });
+    r.submitted = true;
+    if (res.locked) { r.locked = true; sig = ""; render(); sig = JSON.stringify(state.runs); toast("已送出，答案已鎖定 / Submitted and locked"); return; }
     sig = JSON.stringify(state.runs);
     $(`#sub-${r.id}`).innerHTML = subMsg(r, true);
     toast(done(r) === r.questions.length ? "已送出 ✓ / Submitted" : "已送出，但還有題目未作答 / Some questions unanswered", done(r) !== r.questions.length);

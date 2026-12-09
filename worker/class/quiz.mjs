@@ -91,9 +91,10 @@ async function open(env, user, body) {
   // 同一門課同時只開一組
   await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ? WHERE course = ? AND closes_at > ?").bind(now, set.course, now).run();
   const mode = [0, 1, 2].includes(body?.reasonMode) ? body.reasonMode : null; // 理由欄：null＝照題目設定
+  const allowEdit = body?.allowEdit === false ? 0 : 1; // 送出後能不能再改；沒給（舊版投影頁）＝可以改
   const res = await env.CLASS_DB.prepare(
-    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode) VALUES (?, ?, ?, ?, ?, ?)",
-  ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email, mode).run();
+    "INSERT INTO quiz_runs (course, set_id, opened_at, closes_at, opened_by, reason_mode, allow_edit) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind(set.course, set.id, now, now + runMs(body?.minutes), user.email, mode, allowEdit).run();
   await log(env, user.email, "quiz-open", { course: set.course, detail: `#${res.meta.last_row_id} ${set.title}（${runMs(body?.minutes) / 60e3} 分鐘）` });
   return json({ id: res.meta.last_row_id });
 }
@@ -116,8 +117,9 @@ async function live(env, url) {
   const now = Date.now();
   return json({
     now,
-    run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed), reasonMode: run.reason_mode ?? null },
+    run: { id: run.id, setId: run.set_id, course: run.course, courseName: run.course_name, title: run.title, openedAt: run.opened_at, closesAt: run.closes_at, open: isOpen(run, now), revealed: Boolean(run.revealed), reasonMode: run.reason_mode ?? null, allowEdit: Boolean(run.allow_edit) },
     answered: who.k,
+    submitted: (await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM quiz_submits WHERE run = ?").bind(run.id).first()).k,
     total: total.k,
     away: (await env.CLASS_DB.prepare("SELECT COUNT(*) AS k FROM quiz_away WHERE run = ?").bind(run.id).first()).k,
     // 公布前不送正解，避免投影畫面提前露出
@@ -154,9 +156,13 @@ async function setState(env, user, body, what) {
   if (!run) return fail(404, "no-run", "沒有這次作答。");
   const now = Date.now();
   if (what === "close") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?) WHERE id = ?").bind(now, run.id).run();
-  if (what === "reopen") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + runMs(body?.minutes), run.id).run();
+  if (what === "reopen") {
+    await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = ?, revealed = 0 WHERE id = ?").bind(now + runMs(body?.minutes), run.id).run();
+    await env.CLASS_DB.prepare("DELETE FROM quiz_submits WHERE run = ?").bind(run.id).run(); // 重新開放＝新的一輪，大家都能再作答一次
+  }
+  if (what === "edit") await env.CLASS_DB.prepare("UPDATE quiz_runs SET allow_edit = ? WHERE id = ?").bind(body?.allow ? 1 : 0, run.id).run();
   if (what === "reveal") await env.CLASS_DB.prepare("UPDATE quiz_runs SET closes_at = MIN(closes_at, ?), revealed = 1 WHERE id = ?").bind(now, run.id).run();
-  await log(env, user.email, `quiz-${what}`, { course: run.course, detail: `#${run.id} ${run.title}` });
+  await log(env, user.email, `quiz-${what}`, { course: run.course, detail: `#${run.id} ${run.title}${what === "edit" ? (body?.allow ? "（可多次更改）" : "（送出後鎖定）") : ""}` });
   return json({ ok: true });
 }
 
@@ -219,11 +225,13 @@ async function current(env, user) {
     const got = (n) => mine.find((m) => m.n === n) ?? null;
     const { results: imgs } = await env.CLASS_DB.prepare("SELECT n, kind, at FROM quiz_images WHERE run = ? AND sid = ?").bind(run.id, user.sid).all();
     const aw = await env.CLASS_DB.prepare("SELECT leaves, away_ms, log FROM quiz_away WHERE run = ? AND sid = ?").bind(run.id, user.sid).first();
+    const submitted = Boolean(await env.CLASS_DB.prepare("SELECT 1 FROM quiz_submits WHERE run = ? AND sid = ?").bind(run.id, user.sid).first());
     let awLog = [];
     try { awLog = JSON.parse(aw?.log ?? "[]"); } catch {}
     out.push({
       id: run.id, course: run.course, courseName: run.course_name, title: run.title,
       open: isOpen(run, now), revealed: Boolean(run.revealed), closesAt: run.closes_at,
+      allowEdit: Boolean(run.allow_edit), submitted, locked: submitted && !run.allow_edit, // locked：已按送出且老師沒開放更改
       away: aw ? { leaves: aw.leaves, ms: aw.away_ms, log: awLog } : null, // 自己的離開頁面紀錄（學生也看得到）
       questions: qs.map((q) => ({
         ...pub(q, run),
@@ -247,6 +255,7 @@ async function answer(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
+  if (await isLocked(env, run, user.sid)) return fail(409, "locked", "你已經送出答案，不能再改。");
   const q = await env.CLASS_DB.prepare("SELECT options, kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, Number(body?.n)).first();
   if (!q) return fail(400, "bad-choice", "選項不正確。");
   let choice = -1, num = null;
@@ -268,6 +277,23 @@ async function answer(env, user, body) {
   return json({ ok: true });
 }
 
+// 這位同學是否已鎖定：老師沒開「可多次更改答案」而且他按過「送出答案」
+async function isLocked(env, run, sid) {
+  if (run.allow_edit) return false;
+  return Boolean(await env.CLASS_DB.prepare("SELECT 1 FROM quiz_submits WHERE run = ? AND sid = ?").bind(run.id, sid).first());
+}
+
+// 學生按「送出答案」：記下送出時間（不能多次更改的場次，之後就鎖定）
+async function submit(env, user, body) {
+  const run = await getRun(env, body?.run);
+  if (!run) return fail(404, "no-run", "沒有這次作答。");
+  const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
+  if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
+  await env.CLASS_DB.prepare("INSERT INTO quiz_submits (run, sid, at) VALUES (?, ?, ?) ON CONFLICT(run, sid) DO UPDATE SET at = excluded.at").bind(run.id, user.sid, Date.now()).run();
+  return json({ ok: true, locked: !run.allow_edit });
+}
+
 // 手寫或拍照的理由：上傳（data 為 data URL；null＝刪除）
 async function saveImage(env, user, body) {
   const run = await getRun(env, body?.run);
@@ -275,6 +301,7 @@ async function saveImage(env, user, body) {
   const enrolled = await env.CLASS_DB.prepare("SELECT 1 FROM roster WHERE course = ? AND sid = ? AND status = 'active'").bind(run.course, user.sid).first();
   if (!enrolled && !user.tester) return fail(403, "not-enrolled", "你不在這門課的名單中。");
   if (!isOpen(run)) return fail(409, "closed", "作答已結束。");
+  if (await isLocked(env, run, user.sid)) return fail(409, "locked", "你已經送出答案，不能再改。");
   const n = Number(body?.n);
   const q = await env.CLASS_DB.prepare("SELECT kind, reason FROM quiz_questions WHERE set_id = ? AND n = ?").bind(run.set_id, n).first();
   if (!q || whyMode(q, run) !== 2) return fail(400, "no-image", "這題不收手寫或照片。");
@@ -424,6 +451,7 @@ export async function handleQuiz(request, env, url, user, body, path) {
     if (path === "/quiz/answer" && method === "POST") return answer(env, who, body);
     if (path === "/quiz/away" && method === "POST") return away(env, who, body);
     if (path === "/quiz/image" && method === "POST") return saveImage(env, who, body);
+    if (path === "/quiz/submit" && method === "POST") return submit(env, who, body);
   }
   if (staff && user.course) {
     // 投影片連結登入的課堂模式只能操作那一門課
@@ -441,6 +469,7 @@ export async function handleQuiz(request, env, url, user, body, path) {
     if (path === "/quiz/close" && method === "POST") return setState(env, user, body, "close");
     if (path === "/quiz/reopen" && method === "POST") return setState(env, user, body, "reopen");
     if (path === "/quiz/reveal" && method === "POST") return setState(env, user, body, "reveal");
+    if (path === "/quiz/edit" && method === "POST") return setState(env, user, body, "edit");
   }
   if (user.role === "teacher" && path === "/quiz/export.csv" && method === "GET") return exportCsv(env, url);
   if (user.role === "teacher" && path === "/quiz/away" && method === "GET") return awayReport(env, url);
