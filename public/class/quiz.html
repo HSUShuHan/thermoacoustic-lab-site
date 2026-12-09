@@ -44,7 +44,26 @@ html, body { overflow-x: hidden; }
 .sym { -webkit-tap-highlight-color: transparent; }
 .sym .g { color: var(--gray-400); }  /* 上下標鍵前面的灰色 x 只是示意位置，不會插入 */
 /* 手寫板 */
-.ink { display: block; width: 100%; height: 320px; margin-top: 8px; border: 2px solid var(--brand-800); border-radius: 2px; background: #fff; touch-action: none; cursor: crosshair; }
+.thumb { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--gray-300); border-radius: 2px; background: #fff; cursor: pointer; }
+.padempty { display: block; width: 100%; margin-top: 8px; padding: 22px 10px; font: inherit; font-size: 15px; color: var(--brand-800); background: #fff; border: 2px dashed var(--brand-200); border-radius: 2px; cursor: pointer; }
+.padimg[data-pad] { cursor: pointer; }
+/* 全螢幕手寫板 */
+#sheet { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--gray-100, #f3f4f6); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#sheet .sheetbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--gray-200); }
+#sheet .sheetbar.tools { border-bottom: 0; border-top: 1px solid var(--gray-200); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); gap: 6px; overflow-x: auto; }
+#sheet-title { color: var(--brand-900); font-size: 16px; }
+#sheet-wrap { position: relative; flex: 1; min-height: 0; }
+#sheet-cv { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#sheet-zoom { position: absolute; right: 8px; top: 8px; font: 500 12px var(--font-mono); color: var(--gray-500); pointer-events: none; }
+#sheet-hint { margin: 0; padding: 4px 12px; font-size: 12px; color: var(--gray-500); background: #fff; border-top: 1px solid var(--gray-200); }
+#sheet .tool { flex: 0 0 auto; display: inline-grid; place-items: center; min-width: 44px; height: 42px; padding: 0 8px; font: inherit; font-size: 15px; color: var(--brand-900); background: #fff; border: 1px solid var(--gray-300); border-radius: 2px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#sheet .tool[aria-pressed="true"] { background: var(--brand-800); color: #fff; border-color: var(--brand-800); }
+#sheet .tool:disabled { opacity: .35; }
+#sheet .tool.dot { min-width: 42px; padding: 0; }
+#sheet .tool.dot::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--c); }
+#sheet .tool.dot[aria-pressed="true"] { background: #fff; border: 2px solid var(--brand-800); }
+#sheet .tool .wline { display: block; width: 22px; background: var(--brand-900); border-radius: 3px; }
+#sheet .sep { flex: 0 0 1px; align-self: stretch; background: var(--gray-200); margin: 2px 2px; }
 .padbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
 .padbar .btn { font-size: 14px; padding: 6px 12px; }
 #cam { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; }
@@ -190,77 +209,90 @@ async function saveWhy(run, n) {
   if (st) st.textContent = text ? T("理由已儲存", "Reason saved") : "";
 }
 
-// ---------- 手寫或拍照的理由（不能打字） ----------
-// pads：每題的筆畫（座標是畫布寬高的比例，重繪或轉向時不會跑掉）與尚未存的狀態
+// ---------- 手寫或拍照的理由 ----------
+// 手寫參考 iPad 備忘錄：點開是全螢幕的一張紙，下面一排工具（復原、重做、筆、橡皮擦、顏色、粗細）。
+// 手指：一指寫字，兩指移動和縮放（放大之後可以寫小字）。用過觸控筆之後：筆寫字，手指只移動紙張。
+// 筆畫：{ c: 顏色編號, w: 線寬（紙寬的比例）, pts: [[x, y, 壓力]…] }，座標以紙寬為 1；紙高是紙寬的 PAPER_H 倍。
+const INK = ["#172b47", "#1d4ed8", "#dc2626"];
+const PEN_W = [1 / 280, 1 / 130];   // 細、粗（手機螢幕上約 1.4 px、3 px；放大後跟著變粗）
+const PAPER_H = 3;                   // 存檔時只取到有寫字的地方
 const pads = new Map();
-const pad = (k) => pads.get(k) ?? pads.set(k, { strokes: [], timer: null }).get(k);
-// 打字＋手寫的題目（理由模式 3）：手寫板先收起來，按了才展開
-const padOpen = new Set();
+const padStore = (k) => `quiz-pad:${k}`;
+// 每題的筆畫。hist 是復原／重做用的歷史（每次改動都換一個新陣列）；sessionStorage 留一份，重新整理頁面不會不見
+function pad(k) {
+  let p = pads.get(k);
+  if (!p) {
+    p = { strokes: [], hist: null, hi: 0, timer: null };
+    try { const s = JSON.parse(sessionStorage.getItem(padStore(k)) ?? "null"); if (Array.isArray(s) && s.every((x) => Array.isArray(x?.pts))) p.strokes = s; } catch {}
+    p.hist = [p.strokes];
+    pads.set(k, p);
+  }
+  return p;
+}
+function keepPad(k) {
+  const p = pad(k);
+  try { p.strokes.length ? sessionStorage.setItem(padStore(k), JSON.stringify(p.strokes)) : sessionStorage.removeItem(padStore(k)); } catch {}
+}
+function commit(k, strokes, fresh = false) {
+  const p = pad(k);
+  p.strokes = strokes;
+  if (fresh) { p.hist = [strokes]; p.hi = 0; }
+  else { p.hist = p.hist.slice(0, p.hi + 1); p.hist.push(strokes); if (p.hist.length > 80) p.hist.shift(); p.hi = p.hist.length - 1; }
+  keepPad(k);
+}
 function drawBox(r, q, optional = false) {
-  const k = dkey(r.id, q.n);
-  if (optional && live(r) && !q.myImage && !pad(k).strokes.length && !padOpen.has(k))
-    return `<button type="button" class="btn outline" data-openpad="${k}" style="margin-top:8px;font-size:14px;padding:6px 12px">${T("＋ 式子用手寫或拍照補充", "+ Add handwriting or a photo")}</button>`;
+  const k = dkey(r.id, q.n), p = pad(k);
   const saved = q.myImage ? `/api/class/quiz/image?run=${r.id}&n=${q.n}&v=${q.myImage}` : "";
-  if (!live(r)) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T("你的理由", "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
-  const photo = q.myImageKind === "photo" && !pad(k).strokes.length;
+  if (!live(r)) return saved ? `<p class="small" style="margin:8px 0 0"><b>${T(optional ? "手寫或照片" : "你的理由", optional ? "Handwriting or photo" : "Your reason")}：</b></p><img class="padimg" src="${saved}" alt="">` : "";
+  const has = p.strokes.length > 0, photo = q.myImageKind === "photo" && !has;
   return `<div class="pad" data-run="${r.id}" data-n="${q.n}">
     <span class="whylabel">${optional ? T("式子或圖：手寫或拍照（選填）", "Equations or sketches: handwrite or take a photo (optional)") : T("理由：請手寫或拍照（這題不能打字）", "Reason: handwrite or take a photo (no typing)")}</span>
-    ${photo ? `<img class="padimg" src="${saved}" alt="">` : `<canvas class="ink"></canvas>`}
+    ${photo ? `<img class="padimg" src="${saved}" alt="">` : has ? `<canvas class="thumb" data-pad="open" aria-label="${T("手寫內容，點一下繼續寫", "Your handwriting; tap to continue")}"></canvas>`
+      : saved ? `<img class="padimg" src="${saved}" alt="" data-pad="open">` : optional ? "" : `<button type="button" class="padempty" data-pad="open">✎ ${T("點這裡開始手寫", "Tap here to write")}</button>`}
     <div class="padbar">
-      ${photo ? `<button type="button" class="btn outline" data-pad="redo">${T("改用手寫", "Write instead")}</button>`
-        : `<button type="button" class="btn outline" data-pad="undo">${T("復原", "Undo")}</button><button type="button" class="btn outline" data-pad="clear">${T("清除", "Clear")}</button><button type="button" class="btn outline" data-pad="grow">${T("＋ 加大書寫區", "+ More space")}</button>`}
+      <button type="button" class="btn outline" data-pad="open">✎ ${photo ? T("改用手寫", "Write instead") : has || saved ? T("繼續寫", "Keep writing") : T("手寫", "Handwrite")}</button>
       <button type="button" class="btn outline" data-pad="camera">${T(photo ? "重拍" : "拍照上傳", photo ? "Retake" : "Take a photo")}</button>
+      ${has || q.myImage ? `<button type="button" class="btn outline" data-pad="clear">${T("清除", "Clear")}</button>` : ""}
     </div>
-    <p class="muted small pad-st" style="margin:4px 0 0">${q.myImage ? T(q.myImageKind === "photo" ? "照片已儲存" : "手寫已儲存", "Saved") : T("用手指或觸控筆寫在框內，寫到底會自動加長，停筆後自動儲存。要捲動頁面請滑框外的地方。", "Write in the box with your finger or a stylus. It grows as you reach the bottom and saves automatically. To scroll the page, swipe outside the box.")}</p>
-    ${!photo && saved && !pad(k).strokes.length ? `<img class="padimg" src="${saved}" alt="" style="max-height:140px">` : ""}
+    <p class="muted small pad-st" style="margin:4px 0 0">${q.myImage ? T(q.myImageKind === "photo" ? "照片已儲存" : "手寫已儲存", "Saved") : ""}</p>
   </div>`;
 }
-// 筆畫座標一律以「畫布寬度」為單位（x/寬、y/寬），書寫區加高時已寫的字不會變形
-const PAD_MIN = 320, PAD_STEP = 240, PAD_MAX = 2400; // 書寫區高度（CSS px）：預設、每次加高、上限
-function penStyle(ctx, w) {
-  ctx.strokeStyle = "#172b47"; ctx.lineWidth = Math.max(2, w / 240); ctx.lineCap = "round"; ctx.lineJoin = "round";
-}
-// 一筆：用中點做二次曲線，線條比較圓滑
-function strokePath(ctx, s, w) {
-  ctx.beginPath();
-  ctx.moveTo(s[0][0] * w, s[0][1] * w);
-  if (s.length < 3) ctx.lineTo(s.at(-1)[0] * w + 0.1, s.at(-1)[1] * w + 0.1);
-  else {
-    for (let i = 1; i < s.length - 1; i++) ctx.quadraticCurveTo(s[i][0] * w, s[i][1] * w, ((s[i][0] + s[i + 1][0]) / 2) * w, ((s[i][1] + s[i + 1][1]) / 2) * w);
-    ctx.lineTo(s.at(-1)[0] * w, s.at(-1)[1] * w);
+// 畫一筆。k：紙寬對應的像素數；ox、oy：紙左上角在畫布上的位置（像素）
+function drawStroke(ctx, s, k, ox = 0, oy = 0) {
+  const P = s.pts, X = (i) => P[i][0] * k + ox, Y = (i) => P[i][1] * k + oy;
+  const W = (i) => Math.max(0.7, s.w * k * (0.55 + 0.9 * (P[i][2] ?? 0.5)));  // 壓力 0.5 時剛好是標稱線寬
+  ctx.strokeStyle = ctx.fillStyle = INK[s.c] ?? INK[0]; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  if (P.length < 2) { ctx.beginPath(); ctx.arc(X(0), Y(0), W(0) / 2, 0, 7); ctx.fill(); return; }
+  // 每一小段各自描邊（線寬可以跟著壓力變），用中點接二次曲線，線條才圓滑
+  let mx = X(0), my = Y(0);
+  for (let i = 1; i < P.length; i++) {
+    const last = i === P.length - 1;
+    const nx = last ? X(i) : (X(i) + X(i + 1)) / 2, ny = last ? Y(i) : (Y(i) + Y(i + 1)) / 2;
+    ctx.beginPath(); ctx.lineWidth = (W(i - 1) + W(i)) / 2; ctx.moveTo(mx, my);
+    if (last) ctx.lineTo(nx, ny); else ctx.quadraticCurveTo(X(i), Y(i), nx, ny);
+    ctx.stroke(); mx = nx; my = ny;
   }
-  ctx.stroke();
 }
-function paint(cv, strokes) {
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
-  penStyle(ctx, cv.width);
-  for (const s of strokes) strokePath(ctx, s, cv.width);
-}
-// 重繪後把畫布尺寸設好並畫回筆畫
-function setupPads() {
-  document.querySelectorAll(".pad .ink").forEach((cv) => {
+const inkBottom = (strokes) => Math.min(PAPER_H, Math.max(0.2, ...strokes.flatMap((s) => s.pts.map((q) => q[1]))) + 0.04);
+// 作答頁上的縮圖
+function drawThumbs() {
+  document.querySelectorAll(".pad .thumb").forEach((cv) => {
     const box = cv.closest(".pad"), p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n)));
-    p.h ??= PAD_MIN;
-    cv.style.height = `${p.h}px`;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(p.h * dpr);
-    paint(cv, p.strokes);
+    const w = cv.clientWidth || 300, h = Math.min(320, w * inkBottom(p.strokes)), dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.style.height = `${h}px`;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext("2d"), k = Math.min(cv.width, cv.height / inkBottom(p.strokes));   // 太長的就整張縮小放進去
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    for (const s of p.strokes) drawStroke(ctx, s, k);
   });
 }
-// 加高書寫區（按鈕，或寫到接近底部時自動）
-function growPad(box, by = PAD_STEP) {
-  const p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n)));
-  if ((p.h ?? PAD_MIN) >= PAD_MAX) return;
-  p.h = Math.min(PAD_MAX, (p.h ?? PAD_MIN) + by);
-  setupPads();
+const padOf = (run, n) => document.querySelector(`.pad[data-run="${run}"][data-n="${n}"]`);
+function padStatus(run, n, zh, en, err = false) {
+  for (const st of [padOf(run, n)?.querySelector(".pad-st"), sheet && sheet.run === run && sheet.n === n ? $("#sheet-st") : null]) {
+    if (st) { st.textContent = T(zh, en); st.style.color = err ? "var(--accent-700)" : ""; }
+  }
 }
-function padStatus(box, zh, en, err = false) {
-  const st = box.querySelector(".pad-st");
-  if (st) { st.textContent = T(zh, en); st.style.color = err ? "var(--accent-700)" : ""; }
-}
-async function uploadImage(box, kind, data) {
-  const run = Number(box.dataset.run), n = Number(box.dataset.n);
+async function uploadImage(run, n, kind, data) {
   const q = state.runs.find((r) => r.id === run)?.questions.find((x) => x.n === n);
   try {
     const r = await api("/quiz/image", { run, n, kind, data });
@@ -268,66 +300,256 @@ async function uploadImage(box, kind, data) {
     const el = $(`#sub-${run}`);
     if (el) el.innerHTML = subMsg(state.runs.find((x) => x.id === run));
     return true;
-  } catch (e) { padStatus(box, "沒有存成功：" + e.message, "", true); return false; }
+  } catch (e) { padStatus(run, n, "沒有存成功：" + e.message, "Not saved: " + e.message, true); return false; }
 }
-// 手寫：輸出成白底圖片，只取到有寫字的地方；太大就縮小寬度
-async function savePad(box) {
-  const k = dkey(Number(box.dataset.run), Number(box.dataset.n)), p = pad(k);
-  if (!p.strokes.length) { if (await uploadImage(box, "draw", null)) padStatus(box, "已清除", "Cleared"); return; }
-  const bottom = Math.max(0.3, ...p.strokes.flat().map(([, y]) => y)) + 0.04;
+// 手寫存檔：輸出成白底圖片，只取到有寫字的地方；太大就縮小寬度
+async function savePad(run, n) {
+  const k = dkey(run, n), p = pad(k);
+  clearTimeout(p.timer);
+  if (!p.strokes.length) { if (await uploadImage(run, n, "draw", null)) padStatus(run, n, "已清除", "Cleared"); return; }
+  const bottom = inkBottom(p.strokes);
   let data = null;
-  for (const w of [900, 700, 520]) {
+  for (const w of [1400, 1100, 900, 700, 520]) {
     const out = document.createElement("canvas");
     out.width = w; out.height = Math.round(w * bottom);
-    paint(out, p.strokes);
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, out.width, out.height);
+    for (const s of p.strokes) drawStroke(ctx, s, w);
     // WebP 最小（Android／Chrome）；Safari 不支援輸出 WebP 時改用 JPEG。線條圖用 PNG 反而大好幾倍
     data = out.toDataURL("image/webp", 0.6);
     if (!data.startsWith("data:image/webp")) data = out.toDataURL("image/jpeg", 0.6);
     if (data.length < 440e3) break;
   }
-  padStatus(box, "儲存中…", "Saving…");
-  if (await uploadImage(box, "draw", data)) padStatus(box, "手寫已儲存", "Saved");
+  padStatus(run, n, "儲存中…", "Saving…");
+  if (await uploadImage(run, n, "draw", data)) padStatus(run, n, "手寫已儲存", "Saved");
 }
-const queueSave = (box) => { const p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n))); clearTimeout(p.timer); p.timer = setTimeout(() => savePad(box), 1200); };
-// 畫線：寫的時候只畫新增的那一小段（不整張重畫，筆畫多了也不會卡）
-let inking = null;
-document.addEventListener("pointerdown", (ev) => {
-  const cv = ev.target.closest?.(".ink");
-  if (!cv || (ev.pointerType === "mouse" && ev.button !== 0)) return;
-  ev.preventDefault();
-  cv.setPointerCapture(ev.pointerId);
-  const box = cv.closest(".pad"), p = pad(dkey(Number(box.dataset.run), Number(box.dataset.n)));
-  clearTimeout(p.timer);
-  const r = cv.getBoundingClientRect();
-  inking = { cv, box, p, r, id: ev.pointerId, s: [[(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.width]] };
-  p.strokes.push(inking.s);
-  const ctx = cv.getContext("2d");
-  penStyle(ctx, cv.width);
-  strokePath(ctx, inking.s, cv.width);
-});
-document.addEventListener("pointermove", (ev) => {
-  if (!inking || ev.pointerId !== inking.id) return;
-  const { r, cv, s } = inking, ctx = cv.getContext("2d");
-  penStyle(ctx, cv.width);
-  for (const e of ev.getCoalescedEvents?.() ?? [ev]) {
-    const pt = [Math.round(((e.clientX - r.left) / r.width) * 1e4) / 1e4, Math.round(((e.clientY - r.top) / r.width) * 1e4) / 1e4];
-    const a = s.at(-1);
-    if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) < 0.002) continue; // 幾乎沒動就不記
-    ctx.beginPath(); ctx.moveTo(a[0] * cv.width, a[1] * cv.width); ctx.lineTo(pt[0] * cv.width, pt[1] * cv.width); ctx.stroke();
-    s.push(pt);
-  }
-});
-const endInk = (ev) => {
-  if (!inking || (ev.pointerId !== undefined && ev.pointerId !== inking.id)) return;
-  const { box, cv, p, s, r } = inking;
-  inking = null;
-  paint(cv, p.strokes); // 收筆後整張重畫一次，換成圓滑的線
-  // 寫到接近底部就自動加高，讓下面一直有空間
-  if (Math.max(...s.map(([, y]) => y)) * r.width > (p.h ?? PAD_MIN) - 90) growPad(box);
-  queueSave(box);
+const queueSave = (run, n) => { const p = pad(dkey(run, n)); clearTimeout(p.timer); p.timer = setTimeout(() => savePad(run, n), 1500); };
+
+// ---- 全螢幕手寫板 ----
+// sheet.view：紙上座標 (u, v) 畫在螢幕的 (u·s + x, v·s + y)（CSS px）；s 最小是螢幕寬（整張紙寬剛好放滿）
+let sheet = null;
+const ICON = {
+  undo: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="m13.5 6.5 4 4"/></svg>',
+  eraser: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 19 3.5 14a1.5 1.5 0 0 1 0-2L12 3.5a1.5 1.5 0 0 1 2 0l6.5 6.5a1.5 1.5 0 0 1 0 2L13 19.5z"/><path d="m8 8 8.5 8.5"/><path d="M8.5 19.5H21"/></svg>',
+  clear: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
 };
-document.addEventListener("pointerup", endInk);
-document.addEventListener("pointercancel", endInk);
+// 上面：復原、重做、完成（和備忘錄一樣放上面）；下面：筆、橡皮擦、三個顏色、粗細、全部清除
+const SHEET_HTML = `<div id="sheet" role="dialog" aria-modal="true">
+  <div class="sheetbar"><b id="sheet-title"></b><span id="sheet-st" class="muted small"></span><span style="flex:1"></span>
+    <button type="button" class="tool" data-sheet="undo" aria-label="復原 Undo">${ICON.undo}</button>
+    <button type="button" class="tool" data-sheet="redo" aria-label="重做 Redo">${ICON.redo}</button>
+    <button type="button" class="btn" data-sheet="done">${T("完成", "Done")}</button></div>
+  <div id="sheet-wrap"><canvas id="sheet-cv"></canvas><div id="sheet-zoom"></div></div>
+  <p id="sheet-hint"></p>
+  <div class="sheetbar tools">
+    <button type="button" class="tool" data-sheet="pen" aria-label="筆 Pen">${ICON.pen}</button>
+    <button type="button" class="tool" data-sheet="eraser" aria-label="橡皮擦 Eraser">${ICON.eraser}</button>
+    <span class="sep"></span>
+    ${INK.map((c, i) => `<button type="button" class="tool dot" data-sheet="c${i}" style="--c:${c}" aria-label="顏色 color ${i + 1}"></button>`).join("")}
+    <button type="button" class="tool" data-sheet="w" aria-label="粗細 Thickness"><i class="wline"></i></button>
+    <span style="flex:1"></span>
+    <button type="button" class="tool" data-sheet="clear" aria-label="全部清除 Clear all">${ICON.clear}</button>
+  </div></div>`;
+function openSheet(run, n) {
+  if (sheet) return;
+  document.body.insertAdjacentHTML("beforeend", SHEET_HTML);
+  document.body.style.overflow = "hidden";
+  const cv = $("#sheet-cv");
+  sheet = { run, n, k: dkey(run, n), cv, ctx: cv.getContext("2d"), view: { s: 1, x: 0, y: 0 }, tool: "pen", c: 0, wi: 0, pen: false, ptrs: new Map(), ink: null, g: null, raf: 0, pan: null };
+  $("#sheet-title").textContent = `第 ${n} 題 Q${n}`;
+  sizeSheet(true);
+  syncTools();
+  cv.addEventListener("pointerdown", sheetDown);
+  cv.addEventListener("pointermove", sheetMove);
+  cv.addEventListener("pointerup", sheetUp);
+  cv.addEventListener("pointercancel", sheetUp);
+  cv.addEventListener("wheel", sheetWheel, { passive: false });
+}
+async function closeSheet(save = true) {
+  if (!sheet) return;
+  const { run, n } = sheet;
+  cancelAnimationFrame(sheet.raf); clearTimeout(sheet.pan);
+  sheet = null;
+  $("#sheet")?.remove();
+  document.body.style.overflow = "";
+  sig = ""; render(); sig = JSON.stringify(state.runs);
+  if (save && state.runs.some((r) => r.id === run && live(r))) await savePad(run, n);
+}
+// 畫布跟著視窗大小；first：一開始整張紙寬放滿、從最上面開始
+function sizeSheet(first = false) {
+  if (!sheet) return;
+  const { cv, view } = sheet, w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  if (first) { view.s = w; view.x = 0; view.y = 0; } else view.s = Math.max(w, view.s);
+  clampView(); drawSheet();
+}
+function clampView() {
+  const { cv, view } = sheet, w = cv.clientWidth, h = cv.clientHeight;
+  view.s = Math.min(w * 6, Math.max(w, view.s));
+  view.x = Math.min(0, Math.max(w - view.s, view.x));
+  view.y = Math.min(0, Math.max(Math.min(0, h - PAPER_H * view.s), view.y));
+}
+function drawSheet() {
+  if (!sheet) return;
+  const { cv, ctx, view } = sheet, dpr = cv.width / cv.clientWidth, p = pad(sheet.k);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#e5e7eb"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = "#fff"; ctx.fillRect(view.x * dpr, view.y * dpr, view.s * dpr, PAPER_H * view.s * dpr);
+  for (const s of sheet.ink?.erase ? sheet.ink.cur : p.strokes) drawStroke(ctx, s, view.s * dpr, view.x * dpr, view.y * dpr);
+  if (sheet.ink?.s) drawStroke(ctx, sheet.ink.s, view.s * dpr, view.x * dpr, view.y * dpr);
+  const z = view.s / cv.clientWidth;
+  $("#sheet-zoom").textContent = z > 1.02 ? `${Math.round(z * 100)}%` : "";
+}
+const redrawSoon = () => { if (sheet && !sheet.raf) sheet.raf = requestAnimationFrame(() => { if (sheet) { sheet.raf = 0; drawSheet(); } }); };
+function syncTools() {
+  if (!sheet) return;
+  const p = pad(sheet.k);
+  for (const b of document.querySelectorAll("#sheet [data-sheet]")) {
+    const a = b.dataset.sheet;
+    if (a === "pen" || a === "eraser") b.setAttribute("aria-pressed", sheet.tool === a);
+    if (/^c\d$/.test(a)) b.setAttribute("aria-pressed", sheet.tool === "pen" && sheet.c === Number(a[1]));
+    if (a === "undo") b.disabled = p.hi <= 0;
+    if (a === "redo") b.disabled = p.hi >= p.hist.length - 1;
+    if (a === "clear") b.disabled = !p.strokes.length;
+    if (a === "w") b.firstElementChild.style.height = `${sheet.wi ? 6 : 2}px`;
+  }
+  $("#sheet-hint").textContent = sheet.pen
+    ? "筆寫字；手指移動紙張、兩指縮放 · Pen writes; finger moves, pinch zooms"
+    : "一指寫字；兩指移動、縮放（放大可寫小字）· 1 finger writes; 2 fingers move/zoom";
+}
+// 螢幕座標 → 紙上座標
+function toPaper(ev) {
+  const r = sheet.cv.getBoundingClientRect(), { view } = sheet;
+  const rd = (v) => Math.round(v * 1e5) / 1e5;
+  return [rd((ev.clientX - r.left - view.x) / view.s), rd((ev.clientY - r.top - view.y) / view.s), ev.pointerType === "pen" ? Math.round(Math.max(0.05, ev.pressure || 0.5) * 100) / 100 : 0.5];
+}
+// 橡皮擦：碰到的筆畫整筆擦掉（和備忘錄的「物件橡皮擦」一樣），可以復原
+function eraseAt(pt) {
+  const rad = 14 / sheet.view.s, ink = sheet.ink;
+  const hit = (s) => {
+    const P = s.pts;
+    if (P.length === 1) return Math.hypot(P[0][0] - pt[0], P[0][1] - pt[1]) < rad + s.w;
+    for (let i = 1; i < P.length; i++) {
+      const ax = P[i - 1][0], ay = P[i - 1][1], bx = P[i][0] - ax, by = P[i][1] - ay, L = bx * bx + by * by;
+      const t = L ? Math.max(0, Math.min(1, ((pt[0] - ax) * bx + (pt[1] - ay) * by) / L)) : 0;
+      if (Math.hypot(ax + t * bx - pt[0], ay + t * by - pt[1]) < rad + s.w / 2) return true;
+    }
+    return false;
+  };
+  const next = ink.cur.filter((s) => !hit(s));
+  if (next.length !== ink.cur.length) { ink.cur = next; redrawSoon(); }
+}
+// 兩指（或筆模式下一指）移動、縮放：記下起手時的重心、指距和畫面，之後照比例算
+function startGesture() {
+  const pts = [...sheet.ptrs.values()].filter((p) => !p.draw);
+  if (!pts.length) { sheet.g = null; return; }
+  const r = sheet.cv.getBoundingClientRect();
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length - r.left, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length - r.top;
+  sheet.g = { cx, cy, d: pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0, v: { ...sheet.view }, n: pts.length };
+}
+function sheetDown(ev) {
+  if (!sheet || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+  ev.preventDefault();
+  try { sheet.cv.setPointerCapture(ev.pointerId); } catch {}
+  clearTimeout(sheet.pan);
+  if (ev.pointerType === "pen" && !sheet.pen) { sheet.pen = true; syncTools(); }
+  const canDraw = ev.pointerType !== "touch" || !sheet.pen;   // 用過筆之後，手指只負責移動紙張
+  const rec = { x: ev.clientX, y: ev.clientY, draw: false };
+  sheet.ptrs.set(ev.pointerId, rec);
+  if (sheet.ink) {
+    // 正在寫的時候又有一指碰到：剛起筆（0.25 秒內）就當成兩指手勢、取消那一筆；否則當成手掌誤觸，不理它
+    const young = sheet.ink.type === "touch" && performance.now() - sheet.ink.t0 < 250;
+    if (!young) { sheet.ptrs.delete(ev.pointerId); return; }
+    sheet.ptrs.get(sheet.ink.id).draw = false;
+    sheet.ink = null; redrawSoon();
+    return startGesture();
+  }
+  if (canDraw && sheet.ptrs.size === 1) {
+    rec.draw = true;
+    const pt = toPaper(ev);
+    if (sheet.tool === "eraser") { sheet.ink = { id: ev.pointerId, type: ev.pointerType, t0: performance.now(), erase: true, cur: pad(sheet.k).strokes }; eraseAt(pt); }
+    else { sheet.ink = { id: ev.pointerId, type: ev.pointerType, t0: performance.now(), s: { c: sheet.c, w: PEN_W[sheet.wi], pts: [pt] } }; redrawSoon(); }
+    return;
+  }
+  startGesture();
+}
+function sheetMove(ev) {
+  const rec = sheet?.ptrs.get(ev.pointerId);
+  if (!rec) return;
+  rec.x = ev.clientX; rec.y = ev.clientY;
+  const ink = sheet.ink;
+  if (ink && ink.id === ev.pointerId) {
+    for (const e of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) {
+      const pt = toPaper(e);
+      if (ink.erase) { eraseAt(pt); continue; }
+      const a = ink.s.pts.at(-1);
+      if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) * sheet.view.s < 0.7) continue;   // 幾乎沒動就不記
+      ink.s.pts.push(pt);
+    }
+    return redrawSoon();
+  }
+  const g = sheet.g;
+  if (!g) return;
+  const pts = [...sheet.ptrs.values()].filter((p) => !p.draw);
+  if (pts.length !== g.n) return startGesture();
+  const r = sheet.cv.getBoundingClientRect();
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length - r.left, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length - r.top;
+  const w = sheet.cv.clientWidth;
+  const s = pts.length > 1 && g.d > 10 ? Math.min(w * 6, Math.max(w, g.v.s * (Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) / g.d))) : g.v.s;
+  // 起手時在重心底下的那一點，移動後還是在重心底下
+  sheet.view.s = s;
+  sheet.view.x = cx - ((g.cx - g.v.x) / g.v.s) * s;
+  sheet.view.y = cy - ((g.cy - g.v.y) / g.v.s) * s;
+  clampView(); redrawSoon();
+}
+function sheetUp(ev) {
+  if (!sheet || !sheet.ptrs.has(ev.pointerId)) return;
+  sheet.ptrs.delete(ev.pointerId);
+  const ink = sheet.ink;
+  if (ink && ink.id === ev.pointerId) {
+    sheet.ink = null;
+    const p = pad(sheet.k);
+    if (ev.type === "pointercancel" && !ink.erase) { redrawSoon(); return; }
+    if (ink.erase) { if (ink.cur !== p.strokes) commit(sheet.k, ink.cur); }
+    else {
+      commit(sheet.k, [...p.strokes, ink.s]);
+      // 寫到畫面最下面那一段，停筆一下就把紙往上捲，下面一直有地方寫
+      const { cv, view } = sheet, bottom = Math.max(...ink.s.pts.map((q) => q[1])) * view.s + view.y;
+      if (bottom > cv.clientHeight * 0.82) sheet.pan = setTimeout(() => { if (sheet && !sheet.ink) { sheet.view.y -= sheet.cv.clientHeight * 0.4; clampView(); drawSheet(); } }, 700);
+    }
+    drawSheet(); syncTools(); queueSave(sheet.run, sheet.n);
+    return;
+  }
+  startGesture();
+}
+// 滑鼠滾輪／觸控板：捲動；按住 Ctrl（或觸控板兩指開合）縮放
+function sheetWheel(ev) {
+  ev.preventDefault();
+  const { view, cv } = sheet, r = cv.getBoundingClientRect();
+  if (ev.ctrlKey) {
+    const s0 = view.s, mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    view.s = Math.min(cv.clientWidth * 6, Math.max(cv.clientWidth, s0 * Math.exp(-ev.deltaY / 200)));
+    view.x = mx - ((mx - view.x) / s0) * view.s; view.y = my - ((my - view.y) / s0) * view.s;
+  } else { view.x -= ev.deltaX; view.y -= ev.deltaY; }
+  clampView(); redrawSoon();
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest?.("#sheet [data-sheet]");
+  if (!b || !sheet) return;
+  const a = b.dataset.sheet, p = pad(sheet.k);
+  if (a === "done") return closeSheet();
+  if (a === "pen" || a === "eraser") sheet.tool = a;
+  if (/^c\d$/.test(a)) { sheet.c = Number(a[1]); sheet.tool = "pen"; }
+  if (a === "w") sheet.wi = sheet.wi ? 0 : 1;
+  if (a === "undo" && p.hi > 0) { p.strokes = p.hist[--p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
+  if (a === "redo" && p.hi < p.hist.length - 1) { p.strokes = p.hist[++p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
+  if (a === "clear" && p.strokes.length) { commit(sheet.k, []); queueSave(sheet.run, sheet.n); }
+  syncTools(); drawSheet();
+});
+// iOS Safari：手寫板開著的時候不要讓整頁被雙指縮放
+document.addEventListener("gesturestart", (ev) => { if (sheet) ev.preventDefault(); });
 // 拍照：只能用頁面裡的相機現場拍，不經過相簿，所以傳不了截圖或舊照片。
 // 畫面縮到長邊 1280 px 的 JPEG，太大就再降品質。
 function shrinkFrame(src, w, h) {
@@ -341,15 +563,13 @@ function shrinkFrame(src, w, h) {
   }
   return null;
 }
-const padOf = (run, n) => document.querySelector(`.pad[data-run="${run}"][data-n="${n}"]`);
 let cam = null; // { run, n, stream }
-async function openCamera(box) {
-  const run = Number(box.dataset.run), n = Number(box.dataset.n);
-  if (!navigator.mediaDevices?.getUserMedia) return padStatus(box, "這個瀏覽器開不了相機，請改用手寫", "The camera is not available in this browser; please handwrite", true);
+async function openCamera(run, n) {
+  if (!navigator.mediaDevices?.getUserMedia) return padStatus(run, n, "這個瀏覽器開不了相機，請改用手寫", "The camera is not available in this browser; please handwrite", true);
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-  } catch { return padStatus(box, "開不了相機：請允許相機權限，或改用手寫", "Cannot open the camera: allow camera access, or handwrite instead", true); }
+  } catch { return padStatus(run, n, "開不了相機：請允許相機權限，或改用手寫", "Cannot open the camera: allow camera access, or handwrite instead", true); }
   cam = { run, n, stream };
   document.body.insertAdjacentHTML("beforeend", `<div id="cam"><video autoplay playsinline muted></video>
     <div class="cambar"><button type="button" class="btn lg" data-cam="shoot">${T("拍照", "Capture")}</button><button type="button" class="btn lg outline" data-cam="cancel">${T("取消", "Cancel")}</button></div></div>`);
@@ -368,28 +588,26 @@ document.addEventListener("click", async (ev) => {
   if (!v.videoWidth) return;
   const data = shrinkFrame(v, v.videoWidth, v.videoHeight);
   closeCamera();
-  const box = padOf(run, n);
-  if (!box) return;
-  if (!data) return padStatus(box, "照片處理失敗，請再拍一次", "Could not process the photo; please try again", true);
+  if (!data) return padStatus(run, n, "照片處理失敗，請再拍一次", "Could not process the photo; please try again", true);
   const k = dkey(run, n);
-  clearTimeout(pad(k).timer); pad(k).strokes = [];
-  padStatus(box, "上傳中…", "Uploading…");
-  if (await uploadImage(box, "photo", data)) { sig = ""; render(); sig = JSON.stringify(state.runs); }
+  clearTimeout(pad(k).timer); commit(k, [], true);   // 照片取代手寫
+  padStatus(run, n, "上傳中…", "Uploading…");
+  if (await uploadImage(run, n, "photo", data)) { sig = ""; render(); sig = JSON.stringify(state.runs); }
 });
+// 作答頁上手寫區的按鈕與縮圖：開手寫板、拍照、清除
 document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest?.("button[data-pad]");
+  const b = ev.target.closest?.(".pad [data-pad]");
   if (!b) return;
-  const box = b.closest(".pad"), k = dkey(Number(box.dataset.run), Number(box.dataset.n)), p = pad(k);
-  if (b.dataset.pad === "camera") return openCamera(box);
-  if (b.dataset.pad === "grow") return growPad(box);
-  if (b.dataset.pad === "undo") p.strokes.pop();
-  if (b.dataset.pad === "clear") { p.strokes = []; p.h = PAD_MIN; setupPads(); }
-  if (b.dataset.pad === "redo") { p.strokes = []; await uploadImage(box, "draw", null); sig = ""; render(); sig = JSON.stringify(state.runs); return; }
-  const cv = box.querySelector(".ink");
-  if (cv) paint(cv, p.strokes);
-  queueSave(box);
+  const box = b.closest(".pad"), run = Number(box.dataset.run), n = Number(box.dataset.n), k = dkey(run, n);
+  if (b.dataset.pad === "open") return openSheet(run, n);
+  if (b.dataset.pad === "camera") return openCamera(run, n);
+  if (b.dataset.pad === "clear") {
+    clearTimeout(pad(k).timer); commit(k, [], true);
+    await uploadImage(run, n, "draw", null);
+    sig = ""; render(); sig = JSON.stringify(state.runs);
+  }
 });
-window.addEventListener("resize", () => setupPads());
+window.addEventListener("resize", () => { drawThumbs(); sizeSheet(); });
 
 // 數字填答：公布前是輸入框，公布後顯示自己的答案與標準答案
 function numBox(r, q) {
@@ -459,7 +677,7 @@ function render() {
         <p class="small" id="sub-${r.id}" style="margin:8px 0 0">${subMsg(r, r.submitted)}</p></div>` : ""}</section>`;
   }).join("");
   tex($("#app"));
-  setupPads();
+  drawThumbs();
 }
 
 async function load() {
@@ -471,6 +689,7 @@ async function load() {
   offset = d.now - Date.now();
   const s = JSON.stringify(d.runs);
   if (s !== sig) { sig = s; state = d; render(); }
+  if (sheet && !state.runs.some((r) => r.id === sheet.run && live(r))) closeSheet(false);   // 作答結束或答案已鎖定
   return true;
 }
 
@@ -522,8 +741,7 @@ $("#app").addEventListener("click", async (ev) => {
         await api("/quiz/answer", { run: r.id, n: q.n, choice: q.mine });
         await saveWhy(r.id, q.n);
       }
-      const box = document.querySelector(`.pad[data-run="${r.id}"][data-n="${q.n}"]`), pp = pads.get(dkey(r.id, q.n));
-      if (box && pp?.strokes.length) { clearTimeout(pp.timer); await savePad(box); }
+      if ((q.reason === 2 || q.reason === 3) && pad(dkey(r.id, q.n)).strokes.length) await savePad(r.id, q.n);
     }
     const res = await api("/quiz/submit", { run: r.id });
     r.submitted = true;
@@ -558,12 +776,6 @@ $("#app").addEventListener("click", (ev) => {
   if (!focused) t.focus({ preventScroll: true });
   t.setSelectionRange(a + b.dataset.sym.length, a + b.dataset.sym.length);
   t.dispatchEvent(new Event("input", { bubbles: true }));
-});
-// 展開手寫板（打字＋手寫的題目）
-$("#app").addEventListener("click", (ev) => {
-  const b = ev.target.closest("[data-openpad]");
-  if (!b) return;
-  padOpen.add(b.dataset.openpad); sig = ""; render(); sig = JSON.stringify(state.runs);
 });
 // 理由欄只能自己打字：擋掉貼上與拖入（擋不到的：部分 Android 鍵盤的剪貼簿鍵、語音輸入）
 const noPaste = (ev) => {
