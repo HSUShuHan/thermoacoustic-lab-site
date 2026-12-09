@@ -50,7 +50,8 @@ html, body { overflow-x: hidden; }
 /* 全螢幕手寫板 */
 #sheet { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--gray-100, #f3f4f6); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #sheet .sheetbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--gray-200); }
-#sheet .sheetbar.tools { border-bottom: 0; border-top: 1px solid var(--gray-200); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); gap: 6px; overflow-x: auto; }
+#sheet .sheetbar.tools { border-bottom: 0; border-top: 1px solid var(--gray-200); padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); gap: 5px; overflow-x: auto; }
+#sheet .sheetbar.tools .tool { min-width: 40px; padding: 0 6px; }
 #sheet-title { color: var(--brand-900); font-size: 16px; }
 #sheet-wrap { position: relative; flex: 1; min-height: 0; }
 #sheet-cv { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
@@ -59,7 +60,7 @@ html, body { overflow-x: hidden; }
 #sheet .tool { flex: 0 0 auto; display: inline-grid; place-items: center; min-width: 44px; height: 42px; padding: 0 8px; font: inherit; font-size: 15px; color: var(--brand-900); background: #fff; border: 1px solid var(--gray-300); border-radius: 2px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #sheet .tool[aria-pressed="true"] { background: var(--brand-800); color: #fff; border-color: var(--brand-800); }
 #sheet .tool:disabled { opacity: .35; }
-#sheet .tool.dot { min-width: 42px; padding: 0; }
+#sheet .tool.dot, #sheet .sheetbar.tools .tool.dot { min-width: 38px; padding: 0; }
 #sheet .tool.dot::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--c); }
 #sheet .tool.dot[aria-pressed="true"] { background: #fff; border: 2px solid var(--brand-800); }
 #sheet .tool .wline { display: block; width: 22px; background: var(--brand-900); border-radius: 3px; }
@@ -333,9 +334,10 @@ const ICON = {
   redo: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12"/></svg>',
   pen: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="m13.5 6.5 4 4"/></svg>',
   eraser: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 19 3.5 14a1.5 1.5 0 0 1 0-2L12 3.5a1.5 1.5 0 0 1 2 0l6.5 6.5a1.5 1.5 0 0 1 0 2L13 19.5z"/><path d="m8 8 8.5 8.5"/><path d="M8.5 19.5H21"/></svg>',
+  lasso: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="10" rx="8.5" ry="6" stroke-dasharray="3 3"/><path d="M7 15c-1.5 1-1.5 3 .5 3.5s3 2 1.5 3.5"/></svg>',
   clear: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
 };
-// 上面：復原、重做、完成（和備忘錄一樣放上面）；下面：筆、橡皮擦、三個顏色、粗細、全部清除
+// 上面：復原、重做、完成（和備忘錄一樣放上面）；下面：筆、橡皮擦、選取（套索）、三個顏色、粗細、清除（有選取時只刪選取的）
 const SHEET_HTML = `<div id="sheet" role="dialog" aria-modal="true">
   <div class="sheetbar"><b id="sheet-title"></b><span id="sheet-st" class="muted small"></span><span style="flex:1"></span>
     <button type="button" class="tool" data-sheet="undo" aria-label="復原 Undo">${ICON.undo}</button>
@@ -346,18 +348,19 @@ const SHEET_HTML = `<div id="sheet" role="dialog" aria-modal="true">
   <div class="sheetbar tools">
     <button type="button" class="tool" data-sheet="pen" aria-label="筆 Pen">${ICON.pen}</button>
     <button type="button" class="tool" data-sheet="eraser" aria-label="橡皮擦 Eraser">${ICON.eraser}</button>
+    <button type="button" class="tool" data-sheet="lasso" aria-label="選取 Select">${ICON.lasso}</button>
     <span class="sep"></span>
     ${INK.map((c, i) => `<button type="button" class="tool dot" data-sheet="c${i}" style="--c:${c}" aria-label="顏色 color ${i + 1}"></button>`).join("")}
     <button type="button" class="tool" data-sheet="w" aria-label="粗細 Thickness"><i class="wline"></i></button>
     <span style="flex:1"></span>
-    <button type="button" class="tool" data-sheet="clear" aria-label="全部清除 Clear all">${ICON.clear}</button>
+    <button type="button" class="tool" data-sheet="clear" aria-label="清除 Delete">${ICON.clear}</button>
   </div></div>`;
 function openSheet(run, n) {
   if (sheet) return;
   document.body.insertAdjacentHTML("beforeend", SHEET_HTML);
   document.body.style.overflow = "hidden";
   const cv = $("#sheet-cv");
-  sheet = { run, n, k: dkey(run, n), cv, ctx: cv.getContext("2d"), view: { s: 1, x: 0, y: 0 }, tool: "pen", c: 0, wi: 0, pen: false, ptrs: new Map(), ink: null, g: null, raf: 0, pan: null };
+  sheet = { run, n, k: dkey(run, n), cv, ctx: cv.getContext("2d"), view: { s: 1, x: 0, y: 0 }, tool: "pen", c: 0, wi: 0, pen: false, ptrs: new Map(), ink: null, g: null, raf: 0, pan: null, sel: new Set() };
   $("#sheet-title").textContent = `第 ${n} 題 Q${n}`;
   sizeSheet(true);
   syncTools();
@@ -397,8 +400,17 @@ function drawSheet() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#e5e7eb"; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = "#fff"; ctx.fillRect(view.x * dpr, view.y * dpr, view.s * dpr, PAPER_H * view.s * dpr);
-  for (const s of sheet.ink?.erase ? sheet.ink.cur : p.strokes) drawStroke(ctx, s, view.s * dpr, view.x * dpr, view.y * dpr);
-  if (sheet.ink?.s) drawStroke(ctx, sheet.ink.s, view.s * dpr, view.x * dpr, view.y * dpr);
+  const K = view.s * dpr, ink = sheet.ink, mx = ink?.move ? ink.dx * K : 0, my = ink?.move ? ink.dy * K : 0;
+  for (const s of ink?.erase ? ink.cur : p.strokes) { const m = sheet.sel.has(s); drawStroke(ctx, s, K, view.x * dpr + (m ? mx : 0), view.y * dpr + (m ? my : 0)); }
+  if (ink?.s) drawStroke(ctx, ink.s, K, view.x * dpr, view.y * dpr);
+  // 套索：正在圈的虛線；選取中的筆畫外面畫虛線框
+  ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.5 * dpr; ctx.setLineDash([6 * dpr, 5 * dpr]);
+  if (ink?.lasso && ink.path.length > 1) {
+    ctx.beginPath(); ink.path.forEach(([u, v], i) => ctx[i ? "lineTo" : "moveTo"](u * K + view.x * dpr, v * K + view.y * dpr)); ctx.stroke();
+  }
+  const bb = selBox();
+  if (bb) ctx.strokeRect(bb[0] * K + view.x * dpr + mx, bb[1] * K + view.y * dpr + my, (bb[2] - bb[0]) * K, (bb[3] - bb[1]) * K);
+  ctx.setLineDash([]);
   const z = view.s / cv.clientWidth;
   $("#sheet-zoom").textContent = z > 1.02 ? `${Math.round(z * 100)}%` : "";
 }
@@ -408,14 +420,16 @@ function syncTools() {
   const p = pad(sheet.k);
   for (const b of document.querySelectorAll("#sheet [data-sheet]")) {
     const a = b.dataset.sheet;
-    if (a === "pen" || a === "eraser") b.setAttribute("aria-pressed", sheet.tool === a);
+    if (a === "pen" || a === "eraser" || a === "lasso") b.setAttribute("aria-pressed", sheet.tool === a);
     if (/^c\d$/.test(a)) b.setAttribute("aria-pressed", sheet.tool === "pen" && sheet.c === Number(a[1]));
     if (a === "undo") b.disabled = p.hi <= 0;
     if (a === "redo") b.disabled = p.hi >= p.hist.length - 1;
     if (a === "clear") b.disabled = !p.strokes.length;
     if (a === "w") b.firstElementChild.style.height = `${sheet.wi ? 6 : 2}px`;
   }
-  $("#sheet-hint").textContent = sheet.pen
+  $("#sheet-hint").textContent = sheet.tool === "lasso"
+    ? (sheet.sel.size ? "拖曳虛線框移動；點別處取消選取；垃圾桶刪除 · Drag the box to move; tap elsewhere to deselect" : "把要移動的字圈起來 · Circle what you want to move")
+    : sheet.pen
     ? "筆寫字；手指移動紙張、兩指縮放 · Pen writes; finger moves, pinch zooms"
     : "一指寫字；兩指移動、縮放（放大可寫小字）· 1 finger writes; 2 fingers move/zoom";
 }
@@ -424,6 +438,40 @@ function toPaper(ev) {
   const r = sheet.cv.getBoundingClientRect(), { view } = sheet;
   const rd = (v) => Math.round(v * 1e5) / 1e5;
   return [rd((ev.clientX - r.left - view.x) / view.s), rd((ev.clientY - r.top - view.y) / view.s), ev.pointerType === "pen" ? Math.round(Math.max(0.05, ev.pressure || 0.5) * 100) / 100 : 0.5];
+}
+// 選取（套索）：圈起來的筆畫可以整組拖著移動。sheet.sel 是被選到的筆畫物件
+function selBox() {
+  if (!sheet?.sel.size) return null;
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const s of sheet.sel) for (const [u, v] of s.pts) { a = Math.min(a, u - s.w); b = Math.min(b, v - s.w); c = Math.max(c, u + s.w); d = Math.max(d, v + s.w); }
+  const m = 8 / sheet.view.s;   // 框比字大一點，比較好抓
+  return [a - m, b - m, c + m, d + m];
+}
+function inPoly(u, v, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// 圈完：一筆有一半以上的點在圈裡面就算選到
+function lassoSelect(path) {
+  const p = pad(sheet.k);
+  sheet.sel = new Set(path.length < 4 ? [] : p.strokes.filter((s) => s.pts.filter(([u, v]) => inPoly(u, v, path)).length * 2 >= s.pts.length));
+}
+// 放手：把選到的筆畫搬到新位置（不能搬出紙外），選取跟著新的筆畫
+function moveSelection(dx, dy) {
+  const bb = selBox(), m = 8 / sheet.view.s;
+  dx = Math.min(1 - (bb[2] - m), Math.max(-(bb[0] + m), dx)); dy = Math.min(PAPER_H - (bb[3] - m), Math.max(-(bb[1] + m), dy));
+  if (Math.hypot(dx, dy) * sheet.view.s < 1) return;
+  const rd = (v) => Math.round(v * 1e5) / 1e5, next = new Set();
+  commit(sheet.k, pad(sheet.k).strokes.map((s) => {
+    if (!sheet.sel.has(s)) return s;
+    const t = { ...s, pts: s.pts.map(([u, v, pr]) => [rd(u + dx), rd(v + dy), pr]) };
+    next.add(t); return t;
+  }));
+  sheet.sel = next;
 }
 // 橡皮擦：碰到的筆畫整筆擦掉（和備忘錄的「物件橡皮擦」一樣），可以復原
 function eraseAt(pt) {
@@ -469,7 +517,12 @@ function sheetDown(ev) {
   if (canDraw && sheet.ptrs.size === 1) {
     rec.draw = true;
     const pt = toPaper(ev);
-    if (sheet.tool === "eraser") { sheet.ink = { id: ev.pointerId, type: ev.pointerType, t0: performance.now(), erase: true, cur: pad(sheet.k).strokes }; eraseAt(pt); }
+    if (sheet.tool === "lasso") {
+      const bb = selBox(), base = { id: ev.pointerId, type: ev.pointerType, t0: performance.now() };
+      if (bb && pt[0] >= bb[0] && pt[0] <= bb[2] && pt[1] >= bb[1] && pt[1] <= bb[3]) sheet.ink = { ...base, move: true, from: pt, dx: 0, dy: 0 };   // 抓著選取框拖
+      else { sheet.sel = new Set(); sheet.ink = { ...base, lasso: true, path: [pt] }; syncTools(); redrawSoon(); }                                    // 重新圈
+    }
+    else if (sheet.tool === "eraser") { sheet.ink = { id: ev.pointerId, type: ev.pointerType, t0: performance.now(), erase: true, cur: pad(sheet.k).strokes }; eraseAt(pt); }
     else { sheet.ink = { id: ev.pointerId, type: ev.pointerType, t0: performance.now(), s: { c: sheet.c, w: PEN_W[sheet.wi], pts: [pt] } }; redrawSoon(); }
     return;
   }
@@ -484,6 +537,8 @@ function sheetMove(ev) {
     for (const e of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) {
       const pt = toPaper(e);
       if (ink.erase) { eraseAt(pt); continue; }
+      if (ink.move) { ink.dx = pt[0] - ink.from[0]; ink.dy = pt[1] - ink.from[1]; continue; }
+      if (ink.lasso) { const z = ink.path.at(-1); if (Math.hypot(pt[0] - z[0], pt[1] - z[1]) * sheet.view.s >= 3) ink.path.push(pt); continue; }
       const a = ink.s.pts.at(-1);
       if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) * sheet.view.s < 0.7) continue;   // 幾乎沒動就不記
       ink.s.pts.push(pt);
@@ -512,6 +567,8 @@ function sheetUp(ev) {
     sheet.ink = null;
     const p = pad(sheet.k);
     if (ev.type === "pointercancel" && !ink.erase) { redrawSoon(); return; }
+    if (ink.lasso) { lassoSelect(ink.path); drawSheet(); syncTools(); return; }
+    if (ink.move) { moveSelection(ink.dx, ink.dy); drawSheet(); syncTools(); queueSave(sheet.run, sheet.n); return; }
     if (ink.erase) { if (ink.cur !== p.strokes) commit(sheet.k, ink.cur); }
     else {
       commit(sheet.k, [...p.strokes, ink.s]);
@@ -540,12 +597,17 @@ document.addEventListener("click", (ev) => {
   if (!b || !sheet) return;
   const a = b.dataset.sheet, p = pad(sheet.k);
   if (a === "done") return closeSheet();
-  if (a === "pen" || a === "eraser") sheet.tool = a;
+  if (a === "pen" || a === "eraser" || a === "lasso") sheet.tool = a;
+  if (a !== "lasso" && a !== "clear") sheet.sel = new Set();   // 換工具、換顏色、復原重做：取消選取
   if (/^c\d$/.test(a)) { sheet.c = Number(a[1]); sheet.tool = "pen"; }
   if (a === "w") sheet.wi = sheet.wi ? 0 : 1;
   if (a === "undo" && p.hi > 0) { p.strokes = p.hist[--p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
   if (a === "redo" && p.hi < p.hist.length - 1) { p.strokes = p.hist[++p.hi]; keepPad(sheet.k); queueSave(sheet.run, sheet.n); }
-  if (a === "clear" && p.strokes.length) { commit(sheet.k, []); queueSave(sheet.run, sheet.n); }
+  if (a === "clear" && p.strokes.length) {
+    // 有選取：只刪選取的；沒有選取：全部清除
+    commit(sheet.k, sheet.sel.size ? p.strokes.filter((x) => !sheet.sel.has(x)) : []);
+    sheet.sel = new Set(); queueSave(sheet.run, sheet.n);
+  }
   syncTools(); drawSheet();
 });
 // iOS Safari：手寫板開著的時候不要讓整頁被雙指縮放
