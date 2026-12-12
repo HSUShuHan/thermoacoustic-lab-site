@@ -150,7 +150,7 @@ td.num, th.num { text-align: right; font-family: var(--font-mono); }
   <h2><span class="num">4</span>匯出數據</h2>
   <ol class="steps">
     <li>停止記錄後，按右上的三個點打開選單，選「匯出數據」。</li>
-    <li>選格式。要用 Excel 開就維持預設的 Excel；要用 MATLAB 或 Python 讀就選「CSV (Comma, decimal point)」。再按右下的「匯出數據」。</li>
+    <li>選「CSV (Comma, decimal point)」，再按右下的「匯出數據」。<strong>繳交一律用這個格式匯出的 ZIP 檔</strong>（見第 5、7 節）；想用 Excel 畫圖，可以另外再匯出一次 Excel 格式。</li>
     <li>選擇傳送方式，把檔案傳到電腦。iPhone 可以用 AirDrop、郵件或「儲存到檔案」；Android 可以存到雲端硬碟或用郵件寄給自己。</li>
   </ol>
   <div class="phones">
@@ -177,8 +177,9 @@ td.num, th.num { text-align: right; font-family: var(--font-mono); }
   <p>選 CSV 時拿到的是一個 ZIP 壓縮檔，解壓縮後有：</p>
   <ul>
     <li><code>Raw Data.csv</code>：數據本身。第一列是欄位名稱和單位，之後每一列是一筆讀數。</li>
-    <li><code>meta</code> 資料夾：<code>time.csv</code> 記錄每次按開始和暫停的時刻，<code>device.csv</code> 記錄手機型號與 App 版本。</li>
+    <li><code>meta</code> 資料夾：<code>time.csv</code> 記錄每次按開始和暫停的時刻（手機的日期時間），<code>device.csv</code> 記錄手機型號與 App 版本。</li>
   </ul>
+  <p><code>meta</code> 資料夾是數據出自你這支手機、這次量測的佐證，會和實驗影片裡按下開始時的時間對照，所以整個 ZIP 要原封不動繳交，不能只交 <code>Raw Data.csv</code>。</p>
   <p>範例的 <code>Raw Data.csv</code> 共 32 筆，前六筆如下。原始檔的數字是科學記號，例如 <code>1.018468933E3</code> 就是 1018.468933。</p>
   <div class="tablewrap">
   <table style="max-width:420px">
@@ -227,8 +228,11 @@ xlabel('Time (s)');  ylabel('Pressure (hPa)');</code></pre>
 <section id="submit">
   <h2><span class="num">7</span>影片與繳交</h2>
   <ul>
-    <li>實驗影片要拍到器材的配置，以及在手機上按下開始記錄的操作，再開始量測。一支手機就夠：先用它拍配置，再放到定位開始記錄也可以，依題卡與作業說明的規定。</li>
-    <li>匯出的原始檔（ZIP 或 Excel 檔）要原封不動放進繳交的壓縮檔，和影片一起作為數據來源的佐證。</li>
+    <li>量測用的手機只負責記錄，另用<strong>第二支手機</strong>（可以借同學的，或用平板、筆電鏡頭）<strong>全程錄影</strong>，每段量測一鏡到底。</li>
+    <li>每段影片依序拍：學生證與寫日期的紙條 → 按下開始時的 phyphox 畫面（手機上方的時間要看得到）→ 量測全程拍實驗本身 → 按停止後的曲線。各題要拍到什麼，見題卡的「拍攝」。</li>
+    <li>熱力學 D2 冰箱題記錄 1 小時以上的部分，用手機相機的縮時攝影拍。</li>
+    <li>以 CSV 匯出的 ZIP 檔要原封不動放進繳交的壓縮檔，和影片一起作為數據來源的佐證。</li>
+    <li>建議：第二支手機的影片也可以用 Tracker 分析（例如週期、落下時間、彈跳高度），和感測器的結果互相驗證，寫進誤差討論。</li>
     <li>報告裡寫清楚：用的是哪個實驗或感測器、手機怎麼固定、用了哪一欄數據、取哪一段時間來分析。</li>
   </ul>
 </section>
