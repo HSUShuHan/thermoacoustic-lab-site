@@ -40,9 +40,15 @@ const materialType: Record<string, string> = {
   other: "其他",
 };
 const materialOrder = ["intro", "lecture", "lab", "exam", "other"];
-const materials = (item.data.materials ?? []).slice().sort(
+const allMaterials = (item.data.materials ?? []).slice().sort(
   (a, b) => materialOrder.indexOf(a.type) - materialOrder.indexOf(b.type),
 );
+// 實驗作業的檔案（type: "lab"）獨立成一個區塊，其餘留在課程教材
+const materials = allMaterials.filter((m) => m.type !== "lab");
+const labFiles = allMaterials.filter((m) => m.type === "lab");
+const labKindLabel: Record<string, string> = { zip: "ZIP 下載", pdf: "PDF", page: "網頁", locked: "需密碼" };
+const labKind = (file: string) =>
+  file.endsWith(".zip") ? "zip" : file.endsWith(".pdf") ? "pdf" : file.includes("/lab/") ? "page" : "locked";
 ---
 
 <BaseLayout
@@ -85,7 +91,7 @@ const materials = (item.data.materials ?? []).slice().sort(
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-xl font-semibold text-brand-900">課程教材</h2>
             <p class="text-xs text-gray-500">
-              投影片與作業說明需課程密碼（課堂與 LINE 群組公布）；輸入一次並勾「記住我」，所有教材本學期通行。標示「免密碼」的項目可直接開啟。
+              需課程密碼（課堂與 LINE 群組公布）；輸入一次並勾「記住我」，所有教材本學期通行。
               非修課訪客如需投影片資料，請來信
               <a href="mailto:bookhsu@ntut.edu.tw" class="underline hover:text-accent-600">bookhsu@ntut.edu.tw</a>
               向許書涵老師索取。
@@ -102,6 +108,37 @@ const materials = (item.data.materials ?? []).slice().sort(
                 >
                   <span class="shrink-0 rounded bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
                     {materialType[m.type]}
+                  </span>
+                  <span class="min-w-0 flex-1 truncate text-sm font-medium text-brand-900 group-hover:text-accent-700">
+                    {m.title}
+                  </span>
+                  <span class="shrink-0 text-brand-300 transition group-hover:text-accent-600" aria-hidden="true">→</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    {
+      labFiles.length > 0 && (
+        <section id="lab-files" class="mt-8 rounded border border-brand-200 p-5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-xl font-semibold text-brand-900">實驗作業</h2>
+            <p class="text-xs text-gray-500">作業說明需課程密碼，其餘檔案免密碼，可直接開啟或下載。</p>
+          </div>
+          <ul class="mt-4 grid gap-2 sm:grid-cols-2">
+            {labFiles.map((m) => (
+              <li>
+                <a
+                  href={m.file}
+                  target="_blank"
+                  rel="noopener"
+                  class="group flex items-center gap-3 rounded border border-brand-100 px-4 py-3 transition hover:border-brand-800"
+                >
+                  <span class="shrink-0 rounded bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+                    {labKindLabel[labKind(m.file)]}
                   </span>
                   <span class="min-w-0 flex-1 truncate text-sm font-medium text-brand-900 group-hover:text-accent-700">
                     {m.title}
