@@ -20,7 +20,7 @@
     "沒有這個題目。": "No such topic.",
     "第一階段是填志願，第二階段開始時依分配順位分配題目。": "Phase 1 is for listing preferences. Topics are assigned by priority order when phase 2 starts.",
     "選題尚未開放。": "Topic selection is not open yet.",
-    "選題已截止，要換題請聯絡老師。": "Topic selection has closed. Contact the instructor to change topics.",
+    "選題已截止，不能再選題或換題。": "Topic selection has closed; topics can no longer be picked or changed.",
     "這題剛好額滿了，請換一題。": "This topic just filled up. Please choose another one.",
     "目前不能取消，請聯絡老師。": "You cannot cancel now. Please contact the instructor.",
     "填志願只開放期中考不及格的同學。": "Only students who scored below 60 on the midterm can list preferences.",

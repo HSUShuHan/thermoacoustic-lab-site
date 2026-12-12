@@ -97,8 +97,9 @@ const PHASE = {
       `Phase 1: list your preferences before ${fmt(c.schedule.phase2)} (up to ${c.maxPrefs}; you can change them any time). Topics are then assigned in order of midterm score, lowest first, and the topic you get is registered for you.`)
     : L(`第一階段由期中考不及格的同學填志願，${fmt(c.schedule.phase2)} 分配完成後，你可以從剩下的題目選一題（先選先得）。`,
       `In phase 1, students who scored below 60 on the midterm list preferences. After assignment on ${fmt(c.schedule.phase2)}, you can pick one of the remaining topics (first come, first served).`),
-  phase2: () => L("第二階段：志願已分配完成，全班可以選剩下的題目（先選先得）。", "Phase 2: preferences have been assigned. Everyone can now pick from the remaining topics (first come, first served)."),
-  closed: () => L("選題已截止。要換題請聯絡老師。", "Topic selection has closed. Contact the instructor to change topics."),
+  phase2: (c) => L(`第二階段：志願已分配完成，全班可以選剩下的題目（先選先得）。選題與換題 <b>${fmt(c.schedule.selectEnd)}</b> 截止，之後不能再選或換；沒有登記題目就不能繳交實驗作業。`,
+    `Phase 2: preferences have been assigned. Everyone can now pick from the remaining topics (first come, first served). Picking and switching close <b>${fmt(c.schedule.selectEnd)}</b>; without a registered topic you cannot submit the lab assignment.`),
+  closed: (c) => L(`選題已於 ${fmt(c.schedule.selectEnd)} 截止，不能再選題或換題。`, `Topic selection closed ${fmt(c.schedule.selectEnd)}; topics can no longer be picked or changed.`),
 };
 
 function renderCourse(c) {
@@ -159,7 +160,7 @@ function renderCourse(c) {
         <div class="muted small">${L(`${mathify.tex("N")} = 學號末兩碼 ${String(mine.param.N).padStart(2, "0")}，末一碼 ${mine.param.d}。實驗影片中必須看得到這個值；實作值與指定值相差 ±10% 內視為符合，計算一律用實測值。`,
           `${mathify.tex("N")} = last two digits of your student ID (${String(mine.param.N).padStart(2, "0")}); last digit ${mathify.tex("d")} = ${mine.param.d}. This value must be visible in your experiment video. Within ±10% of the assigned value counts as matching; always calculate with your measured values.`)}</div>
         ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">${L("取消登記", "Cancel registration")}</button>
-          <span class="muted small">${L("要換題可以直接在下方按「換成這題」，原題名額會釋出。", "To change topics, press “Switch to this” below; your old seat is released.")}</span></p>` : ""}
+          <span class="muted small">${L(`要換題可以直接在下方按「換成這題」，原題名額會釋出；${fmt(c.schedule.selectEnd)} 後不能再換。`, `To change topics, press “Switch to this” below; your old seat is released. No switching after ${fmt(c.schedule.selectEnd)}.`)}</span></p>` : ""}
       </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(c.labUrl)}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
     ${submitCard(c)}
     <div class="card" style="padding-top:4px">
@@ -177,7 +178,9 @@ function submitCard(c) {
   const sb = c.submit;
   const due = L(`繳交期限 ${fmt(sb.deadline)}。`, `Due ${fmt(sb.deadline)}.`);
   if (sb.window === "notyet") return `<p class="muted small">${due}${L(`繳交功能 ${fmt(sb.openAt)} 開放，也可以照說明頁用 Email 繳交。`, ` Online submission opens ${fmt(sb.openAt)}; you can also submit by email as described in the lab assignment guide.`)}</p>`;
-  if (!c.mine && !sb.mine) return `<p class="muted small">${due}${L("登記題目之後才能繳交。", " Register a topic before submitting.")}</p>`;
+  if (!c.mine && !sb.mine) return c.phase === "closed"
+    ? `<div class="note warn">${L("你沒有在選題截止前登記題目，不能繳交實驗作業。", "You did not register a topic before topic selection closed, so you cannot submit the lab assignment.")}</div>`
+    : `<p class="muted small">${due}${L("登記題目之後才能繳交。", " Register a topic before submitting.")}</p>`;
   const m = sb.mine ?? {};
   const open = sb.window === "open" && sb.enabled;
   const yes = (ok) => `<span class="mk ${ok ? "y" : "n"}">${ok ? "✓" : "✗"}</span>`;

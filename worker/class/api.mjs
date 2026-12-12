@@ -322,7 +322,7 @@ async function select(env, user, body) {
   if (!canSelect(r)) {
     const phase = phaseOf(r);
     const msg = phase === "phase1" ? "第一階段是填志願，第二階段開始時依分配順位分配題目。"
-      : phase === "notyet" ? "選題尚未開放。" : "選題已截止，要換題請聯絡老師。";
+      : phase === "notyet" ? "選題尚未開放。" : "選題已截止，不能再選題或換題。";
     return fail(403, "closed", msg);
   }
   const now = Date.now();
