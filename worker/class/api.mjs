@@ -9,6 +9,7 @@ import { DAY, cookies, fail, json, log, randomToken, redirect, setCookie, sha256
 import { handleAttend } from "./attend.mjs";
 import { handleQuiz } from "./quiz.mjs";
 import { MAX_MB, handleSubmit, handleSubmitUpload, submissionOf, windowOf } from "./submit.mjs";
+import { GMAIL_SCOPE, handleMail, saveMailAuth } from "./mail.mjs";
 
 const COOKIE = "cls";
 const STATE_COOKIE = "cls_state";
@@ -71,7 +72,11 @@ function safeNext(next) {
 
 async function login(request, env, url) {
   const next = safeNext(url.searchParams.get("next"));
-  const mode = url.searchParams.get("as") === "classroom" ? "classroom" : "";
+  const as = url.searchParams.get("as");
+  const mode = as === "classroom" ? "classroom" : as === "mail" ? "mail" : "";
+  // 連接 Gmail（寄繳交收據）：只有已登入的老師可以發起，另外要 gmail.send 與離線存取
+  const teacher = mode === "mail" ? await currentUser(request, env) : null;
+  if (mode === "mail" && teacher?.role !== "teacher") return redirect("/class/admin.html");
   if (env.DEV_LOGIN === "1" && url.searchParams.get("dev")) {
     return finishLogin(request, env, url.searchParams.get("dev").toLowerCase(), next, mode);
   }
@@ -81,9 +86,10 @@ async function login(request, env, url) {
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: `${url.origin}/api/class/auth/callback`,
     response_type: "code",
-    scope: "openid email profile",
+    scope: mode === "mail" ? `openid email ${GMAIL_SCOPE}` : "openid email profile",
     state,
-    prompt: "select_account",
+    prompt: mode === "mail" ? "consent" : "select_account",
+    ...(mode === "mail" ? { access_type: "offline", login_hint: teacher.email } : {}),
   });
   return redirect(`https://accounts.google.com/o/oauth2/v2/auth?${q}`, {
     "set-cookie": setCookie(STATE_COOKIE, `${state}|${next}|${mode}`, 600),
@@ -107,11 +113,13 @@ async function callback(request, env, url) {
   });
   if (!res.ok) return redirect("/class/?err=google");
   // id_token 直接由 Google token 端點經 TLS 取得，依 Google 文件可不另驗簽，只檢查欄位。
-  const claims = decodeJwtPayload((await res.json()).id_token);
+  const tokens = await res.json();
+  const claims = decodeJwtPayload(tokens.id_token);
   const okIss = claims.iss === "accounts.google.com" || claims.iss === "https://accounts.google.com";
   if (!okIss || claims.aud !== env.GOOGLE_CLIENT_ID || claims.exp * 1000 < Date.now() || !claims.email_verified) {
     return redirect("/class/?err=google");
   }
+  if (mode === "mail") return finishMailAuth(request, env, tokens, String(claims.email).toLowerCase());
   return finishLogin(request, env, String(claims.email).toLowerCase(), safeNext(next), mode);
 }
 
@@ -143,6 +151,22 @@ async function finishLogin(request, env, email, next, mode = "") {
   const c = await startSession(env, email, "student", request);
   await log(env, email, "login", { sid, detail: (request.headers.get("user-agent") ?? "").slice(0, 120) });
   return go(next, c, clear);
+}
+
+// 連接 Gmail 的授權回來：發起的必須是已登入的老師，授權的也必須是老師帳號（寄件人）
+async function finishMailAuth(request, env, tokens, email) {
+  const clear = setCookie(STATE_COOKIE, "", 0);
+  const user = await currentUser(request, env);
+  if (user?.role !== "teacher" || !teachers(env).includes(email)) {
+    return redirect(`/class/admin.html?mail=${encodeURIComponent("要用老師的學校帳號授權。")}#submit`, { "set-cookie": clear });
+  }
+  try {
+    await saveMailAuth(env, tokens, email);
+    await log(env, user.email, "mail-connect", { detail: email });
+    return redirect("/class/admin.html?mail=ok#submit", { "set-cookie": clear });
+  } catch (e) {
+    return redirect(`/class/admin.html?mail=${encodeURIComponent(e.message)}#submit`, { "set-cookie": clear });
+  }
 }
 
 async function logout(request, env) {
@@ -556,7 +580,7 @@ async function classroomLogout(env, user, body) {
 
 // ---------- 路由 ----------
 
-export async function handleClassApi(request, env, url) {
+export async function handleClassApi(request, env, url, ctx) {
   const path = url.pathname.slice("/api/class".length);
   const method = request.method;
 
@@ -573,7 +597,7 @@ export async function handleClassApi(request, env, url) {
   if (path === "/auth/logout" && method === "POST") return logout(request, env);
   if (!user) return fail(401, "login", "請先登入。");
   if (method === "POST" && (path === "/lab/submit" || path === "/admin/submit")) {
-    const res = await handleSubmitUpload(request, env, url, user, path);
+    const res = await handleSubmitUpload(request, env, url, user, path, ctx);
     if (res) return res;
   }
 
@@ -588,7 +612,11 @@ export async function handleClassApi(request, env, url) {
     if (res) return res;
   }
   if (path.startsWith("/lab/") || path.startsWith("/admin/sub")) {
-    const res = await handleSubmit(request, env, url, user, body, path);
+    const res = await handleSubmit(request, env, url, user, body, path, ctx);
+    if (res) return res;
+  }
+  if (path.startsWith("/admin/mail")) {
+    const res = await handleMail(request, env, url, user, body, path);
     if (res) return res;
   }
   if (user.role === "student") {

@@ -56,7 +56,7 @@ const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
 const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者填志願）", phase2: "第二階段（全班先選先得）", closed: "選題已截止" };
 const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程", prefs: "填志願", alloc: "志願分配",
-  submit: "上傳作業", "submit-links": "填影片連結", "admin-submit": "老師代傳作業", "admin-submit-links": "老師代填影片連結",
+  submit: "上傳作業", "submit-links": "填影片連結", "mail-receipt": "寄出繳交收據", "mail-fail": "繳交收據寄送失敗", "mail-connect": "連接 Gmail", "mail-disconnect": "中斷 Gmail", "admin-submit": "老師代傳作業", "admin-submit-links": "老師代填影片連結",
   "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次", "rollcall-delete": "刪除點名", "link-denied": "投影片連結被拒", "link-revoke": "作廢投影片連結" };
 const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
@@ -197,12 +197,12 @@ document.querySelectorAll("#modes button").forEach((b) => b.onclick = () => {
 });
 
 // ---------- 繳交 ----------
-let subs = null;
+let subs = null, mail = null;
 const WIN = { notyet: "尚未開放", open: "開放中", closed: "已截止" };
 
 async function loadSubmit() {
   try {
-    subs = await api(`/admin/submissions?course=${course}`);
+    [subs, mail] = await Promise.all([api(`/admin/submissions?course=${course}`), api("/admin/mail").catch(() => null)]);
   } catch (e) {
     if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
     return toast(e.message, true);
@@ -228,6 +228,7 @@ function renderSubmit() {
       <div class="stat"><b>${full.length}</b><span>三項齊全（壓縮檔＋兩支影片）</span></div>
       <div class="stat"><b${badLinks.length ? ' style="color:var(--accent-700)"' : ""}>${badLinks.length}</b><span>影片連結別人打不開（存連結時試開的結果）</span></div>
     </div>
+    ${mailPanel()}
     <p class="muted small">學生在 /class 上傳一個 .zip（上限 ${d.maxMb} MB，伺服器會先確認裡面有 PDF 與 .tex），另填兩支影片連結；截止前可重傳，只保留最後一份。
       開放與截止時間在「實驗作業」分頁的時程修改。Email 交來的可以在下表「代傳」，截止後也能代傳。</p>
     <p class="small"><a href="/api/class/admin/submissions.csv?course=${course}">下載繳交清單 CSV</a>
@@ -246,7 +247,31 @@ function renderSubmit() {
     <input type="file" id="upfile" accept=".zip,application/zip" class="hidden">`;
 }
 
+// 繳交收據信：以老師的學校 Google 帳號寄出
+function mailPanel() {
+  const m = mail;
+  if (!m) return "";
+  if (!m.configured) return '<div class="note warn">繳交收據信：伺服器還沒設定寄信金鑰（MAIL_KEY），請 Claude 設定。</div>';
+  if (!m.email) return `<div class="note warn">繳交收據信：還沒連接 Gmail，學生上傳後不會收到收據。
+    <button class="btn sm" id="mail-connect" style="margin-left:8px">用學校帳號連接 Gmail</button>
+    <br><span class="small">Google 會顯示「這個應用程式未經驗證」，按「進階」→「前往」再允許「傳送電子郵件」即可。系統只能寄信，不能讀你的信。</span></div>`;
+  return `<div class="note${m.last_error ? " warn" : " ok"}">繳交收據信由 <b>${esc(m.email)}</b> 寄出（${fmt(m.connected_at)} 連接${m.last_ok_at ? `，最近一次成功 ${fmt(m.last_ok_at)}` : ""}）。
+    學生上傳、修改影片連結（同一人 10 分鐘內最多一封）或老師代傳後，寄一封收據到學生的學校信箱，寄件備份留在你的 Gmail。
+    ${m.last_error ? `<br><b>最近一次失敗：</b>${esc(m.last_error)}` : ""}
+    <br><button class="btn sm outline" id="mail-test">寄測試信給自己</button> <button class="btn sm danger" id="mail-off">中斷連接</button></div>`;
+}
+
 document.addEventListener("click", async (ev) => {
+  if (ev.target.closest("#mail-connect")) { location.href = "/api/class/auth/login?as=mail&next=/class/admin.html"; return; }
+  if (ev.target.closest("#mail-test")) {
+    try { const r = await api("/admin/mail/test", {}); toast(`已寄到 ${r.to}`); } catch (e) { toast(e.message, true); }
+    return loadSubmit();
+  }
+  if (ev.target.closest("#mail-off")) {
+    if (!confirm("中斷 Gmail 連接？之後學生上傳不會再收到收據，直到重新連接。")) return;
+    try { await api("/admin/mail/disconnect", {}); toast("已中斷"); } catch (e) { toast(e.message, true); }
+    return loadSubmit();
+  }
   const up = ev.target.closest("[data-upfor]");
   const lk = ev.target.closest("[data-linksfor]");
   if (up) {
@@ -510,6 +535,8 @@ $("#login").onclick = () => { location.href = "/api/class/auth/login?as=teacher&
       return;
     }
     if (me.role !== "teacher") { location.href = "/class/"; return; }
+    const mq = new URLSearchParams(location.search).get("mail");
+    if (mq) { toast(mq === "ok" ? "Gmail 已連接" : mq, mq !== "ok"); mode = "submit"; history.replaceState(null, "", "/class/admin.html#submit"); }
     $("#who").innerHTML = `${esc(me.email)}<button class="btn sm" id="logout">登出</button>`;
     $("#logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
     load();

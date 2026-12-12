@@ -5,6 +5,7 @@
 // 存影片連結時順便試開，別人打不開（私人影片、雲端硬碟沒開分享）就在學生頁與後台標出來；只提醒、不擋。
 import { findTopic } from "./topics.mjs";
 import { fail, json, log, sha256 } from "./util.mjs";
+import { sendReceipt } from "./mail.mjs";
 
 export const MAX_MB = 25;
 const MAX_BYTES = MAX_MB * 1024 * 1024;
@@ -171,6 +172,12 @@ function fileResponse(obj, downloadName) {
   });
 }
 
+// 繳交收據信在回應送出後才寄（waitUntil），不拖慢學生的上傳
+function receipt(ctx, env, course, sid, topic, kind) {
+  const job = sendReceipt(env, { course, sid, kind, title: topic ? findTopic(course, topic)?.title ?? "" : "" });
+  if (ctx?.waitUntil) ctx.waitUntil(job);
+}
+
 // ---------- 學生 ----------
 
 async function enrolled(env, course, sid) {
@@ -180,7 +187,7 @@ async function enrolled(env, course, sid) {
   ).bind(course, sid).first();
 }
 
-async function studentUpload(request, env, user) {
+async function studentUpload(request, env, user, ctx) {
   if (!env.CLASS_FILES) return noStorage();
   let form;
   try { form = await readForm(request); } catch (e) { return fail(e.status ?? 400, "bad-upload", e.message); }
@@ -194,13 +201,14 @@ async function studentUpload(request, env, user) {
     const links = { exp: cleanUrl(form.get("videoExp")), self: cleanUrl(form.get("videoSelf")) };
     const s = await store(env, { course, sid: user.sid, topic: r.topic, file: form.get("file"), by: user.email, links });
     await log(env, user.email, "submit", { course, sid: user.sid, detail: `${s.name}（${(s.size / 1048576).toFixed(1)} MB，${s.entries.n} 個檔案）` });
+    receipt(ctx, env, course, user.sid, r.topic, "upload");
     return json({ ok: true });
   } catch (e) {
     return fail(e.status ?? 400, "bad-file", e.message);
   }
 }
 
-async function saveLinks(env, user, body) {
+async function saveLinks(env, user, body, ctx) {
   const { course } = body ?? {};
   const r = await enrolled(env, course, user.sid);
   if (!r) return fail(403, "not-enrolled", "你不在這門課的名單中。");
@@ -215,6 +223,7 @@ async function saveLinks(env, user, body) {
     `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at, exp_check, self_check) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
      ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6, exp_check = ?7, self_check = ?8`,
   ).bind(course, user.sid, r.topic, exp, self, now, ce, cs).run();
+  receipt(ctx, env, course, user.sid, r.topic, "links");
   await log(env, user.email, "submit-links", { course, sid: user.sid, detail: [exp ? "實驗影片" : "", self ? "自述影片" : ""].filter(Boolean).join("、") || "(清空)" });
   return json({ ok: true });
 }
@@ -262,7 +271,7 @@ async function teacherFile(env, url) {
 }
 
 // 老師代傳（Email 交的、截止後經同意補交的）：不檢查開放時間，也不要求已登記題目
-async function teacherUpload(request, env, user, url) {
+async function teacherUpload(request, env, user, url, ctx) {
   if (!env.CLASS_FILES) return noStorage();
   const course = url.searchParams.get("course") ?? "", sid = url.searchParams.get("sid") ?? "";
   const r = await env.CLASS_DB.prepare(
@@ -273,13 +282,14 @@ async function teacherUpload(request, env, user, url) {
     const form = await readForm(request);
     const s = await store(env, { course, sid, topic: r.topic, file: form.get("file"), by: user.email });
     await log(env, user.email, "admin-submit", { course, sid, detail: `${s.name}（${(s.size / 1048576).toFixed(1)} MB，${s.entries.n} 個檔案）` });
+    receipt(ctx, env, course, sid, r.topic, "teacher-upload");
     return json({ ok: true });
   } catch (e) {
     return fail(e.status ?? 400, "bad-file", e.message);
   }
 }
 
-async function teacherLinks(env, user, body) {
+async function teacherLinks(env, user, body, ctx) {
   const { course, sid } = body ?? {};
   const r = await env.CLASS_DB.prepare(
     "SELECT r.sid, g.topic FROM roster r LEFT JOIN registrations g ON g.course = r.course AND g.sid = r.sid WHERE r.course = ? AND r.sid = ?",
@@ -293,6 +303,7 @@ async function teacherLinks(env, user, body) {
     `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at, exp_check, self_check) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
      ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6, exp_check = ?7, self_check = ?8`,
   ).bind(course, sid, r.topic, exp, self, now, ce, cs).run();
+  receipt(ctx, env, course, sid, r.topic, "teacher-links");
   await log(env, user.email, "admin-submit-links", { course, sid, detail: [exp ? "實驗影片" : "", self ? "自述影片" : ""].filter(Boolean).join("、") || "(清空)" });
   return json({ ok: true });
 }
@@ -321,22 +332,22 @@ async function exportCsv(env, url) {
 // ---------- 路由 ----------
 
 // multipart 上傳要在 api.mjs 解析 JSON 之前處理
-export async function handleSubmitUpload(request, env, url, user, path) {
-  if (path === "/lab/submit" && user.role === "student") return studentUpload(request, env, user);
-  if (path === "/admin/submit" && user.role === "teacher") return teacherUpload(request, env, user, url);
+export async function handleSubmitUpload(request, env, url, user, path, ctx) {
+  if (path === "/lab/submit" && user.role === "student") return studentUpload(request, env, user, ctx);
+  if (path === "/admin/submit" && user.role === "teacher") return teacherUpload(request, env, user, url, ctx);
   return null;
 }
 
-export async function handleSubmit(request, env, url, user, body, path) {
+export async function handleSubmit(request, env, url, user, body, path, ctx) {
   const method = request.method;
   if (user.role === "student") {
-    if (path === "/lab/links" && method === "POST") return saveLinks(env, user, body);
+    if (path === "/lab/links" && method === "POST") return saveLinks(env, user, body, ctx);
     if (path === "/lab/file" && method === "GET") return ownFile(env, user, url);
   }
   if (user.role === "teacher") {
     if (path === "/admin/submissions" && method === "GET") return list(env, url);
     if (path === "/admin/submission" && method === "GET") return teacherFile(env, url);
-    if (path === "/admin/submit-links" && method === "POST") return teacherLinks(env, user, body);
+    if (path === "/admin/submit-links" && method === "POST") return teacherLinks(env, user, body, ctx);
     if (path === "/admin/submissions.csv" && method === "GET") return exportCsv(env, url);
   }
   return null;

@@ -6,7 +6,7 @@ import { handleClassApi } from "./class/api.mjs";
 //   blobs = [國家 A2, 省州, 城市, 緯度(0.1°), 經度(0.1°)]，double1 = 1 次造訪。
 // 不記 IP、不寫 cookie；經緯度取整到 0.1°（約 10 km）僅供地圖聚合。
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // 一律導向正式網域：Google 登入只登記了 https://thermoacoustictw.org 的 callback，
     // 從 www 或 workers.dev 進來會得到 redirect_uri_mismatch。
@@ -36,7 +36,7 @@ export default {
       } catch {}
       return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     }
-    if (url.pathname.startsWith("/api/class/")) return handleClassApi(request, env, url);
+    if (url.pathname.startsWith("/api/class/")) return handleClassApi(request, env, url, ctx);
     return env.ASSETS.fetch(request);
   },
 };
