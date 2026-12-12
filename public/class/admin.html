@@ -216,15 +216,17 @@ function renderSubmit() {
   const active = d.rows.filter((r) => r.status === "active");
   const reg = active.filter((r) => r.registered);
   const files = d.rows.filter((r) => r.has_file);
-  const full = d.rows.filter((r) => r.has_file && r.video_exp && r.video_self);
+  const full = d.rows.filter((r) => r.has_file && r.video_exp && r.video_self && r.exp_check?.s !== "bad" && r.self_check?.s !== "bad");
+  const badLinks = d.rows.filter((r) => r.exp_check?.s === "bad" || r.self_check?.s === "bad");
   const mb = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
-  const vid = (u, label) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${label}</a>` : '<span class="muted">—</span>');
+  const vid = (u, label, ck) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${label}</a>${ck?.s === "bad" ? `<br><span class="small" style="color:var(--accent-700)" title="${esc(ck.note)}">別人打不開</span>` : ck?.s === "unknown" ? '<br><span class="small muted">未能確認</span>' : ""}` : '<span class="muted">—</span>');
   $("#view").innerHTML = `
     ${d.storage ? "" : '<div class="note warn">檔案儲存空間（Cloudflare R2）尚未開通，學生還不能上傳。開通後請 Claude 建立 bucket、加上綁定並部署。</div>'}
     <div class="stats">
       <div class="stat"><b style="font-size:18px">${WIN[d.window]}</b><span>${fmt(d.course.submit_open_at)} 開放 · ${fmt(d.course.deadline_at)} 截止</span></div>
       <div class="stat"><b>${files.length}</b><span>已上傳壓縮檔（已登記題目 ${reg.length} 人）</span></div>
       <div class="stat"><b>${full.length}</b><span>三項齊全（壓縮檔＋兩支影片）</span></div>
+      <div class="stat"><b${badLinks.length ? ' style="color:var(--accent-700)"' : ""}>${badLinks.length}</b><span>影片連結別人打不開（存連結時試開的結果）</span></div>
     </div>
     <p class="muted small">學生在 /class 上傳一個 .zip（上限 ${d.maxMb} MB，伺服器會先確認裡面有 PDF 與 .tex），另填兩支影片連結；截止前可重傳，只保留最後一份。
       開放與截止時間在「實驗作業」分頁的時程修改。Email 交來的可以在下表「代傳」，截止後也能代傳。</p>
@@ -237,7 +239,7 @@ function renderSubmit() {
         <td class="num">${esc(r.topic ?? r.registered ?? "")}${r.topic && r.registered && r.topic !== r.registered ? ` <span class="small" style="color:var(--accent-700)" title="上傳時的題號與目前登記不同">→ ${esc(r.registered)}</span>` : ""}</td>
         <td class="small">${r.has_file ? `<a href="/api/class/admin/submission?course=${course}&sid=${r.sid}">${esc(r.filename)}</a><br><span class="muted">${mb(r.size)} · ${r.entries ? `${r.entries.n} 個檔案` : ""}</span>` : '<span class="muted">—</span>'}</td>
         <td class="num small">${r.has_file ? `${fmt(r.uploaded_at)}${r.uploads > 1 ? `<br><span class="muted">第 ${r.uploads} 次</span>` : ""}${r.uploaded_by && !r.uploaded_by.startsWith(`t${r.sid}@`) && !r.uploaded_by.startsWith(`${r.sid}@`) ? '<br><span class="muted">老師代傳</span>' : ""}` : ""}</td>
-        <td>${vid(r.video_exp, "開啟")}</td><td>${vid(r.video_self, "開啟")}</td>
+        <td>${vid(r.video_exp, "開啟", r.exp_check)}</td><td>${vid(r.video_self, "開啟", r.self_check)}</td>
         <td style="white-space:nowrap">${r.status === "active" && d.storage ? `<button class="btn sm outline" data-upfor="${r.sid}" data-name="${esc(r.name)}">代傳</button> ` : ""}${r.status === "active" ? `<button class="btn sm outline" data-linksfor="${r.sid}">連結</button>` : ""}</td>
       </tr>`).join("")}</tbody>
     </table></div>

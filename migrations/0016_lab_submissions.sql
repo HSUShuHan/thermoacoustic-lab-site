@@ -18,5 +18,7 @@ CREATE TABLE submissions (
   video_exp   TEXT,                    -- 實驗影片連結
   video_self  TEXT,                    -- 自述影片連結
   links_at    INTEGER,
+  exp_check   TEXT,                    -- JSON {s, note}：存連結時伺服器試開的結果，s = ok / bad / unknown
+  self_check  TEXT,
   PRIMARY KEY (course, sid)
 );

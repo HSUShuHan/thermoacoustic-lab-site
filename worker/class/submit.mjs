@@ -2,6 +2,7 @@
 // 每人每門課一份 zip，存在 R2（binding CLASS_FILES），鍵固定為 lab/<course>/<sid>.zip，重傳直接覆蓋，只保留最後一份。
 // 開放時間 courses.submit_open_at ～ 截止 courses.deadline_at；截止後學生不能再上傳或改影片連結，老師可以代傳（例如 Email 交的）。
 // 上傳時先在伺服器讀壓縮檔的目錄，確認是 zip、沒有加密碼、裡面有 PDF 與 .tex，不合格的當場退回並說明原因。
+// 存影片連結時順便試開，別人打不開（私人影片、雲端硬碟沒開分享）就在學生頁與後台標出來；只提醒、不擋。
 import { findTopic } from "./topics.mjs";
 import { fail, json, log, sha256 } from "./util.mjs";
 
@@ -71,6 +72,33 @@ function cleanUrl(v) {
   return u.href;
 }
 
+// 試開影片連結：ok＝別人打得開，bad＝打不開（附原因），unknown＝暫時無法確認（逾時、對方擋連線）
+async function probeLink(url) {
+  if (!url) return null;
+  const host = new URL(url).hostname;
+  const get = (u) => fetch(u, { redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (class-portal link check)" }, signal: AbortSignal.timeout(8000) });
+  try {
+    if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) {
+      const r = await get(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`);
+      if (r.ok) return { s: "ok", note: "" };
+      if ([400, 401, 403, 404].includes(r.status)) return { s: "bad", note: "YouTube 影片設成私人、已刪除，或網址不對。請設成「不公開」或「公開」。" };
+      return { s: "unknown", note: `YouTube 回應 ${r.status}` };
+    }
+    const r = await get(url);
+    if (/accounts\.google\.com|ServiceLogin/.test(r.url)) return { s: "bad", note: "要登入才能看。請把分享設成「知道連結的任何人」都能檢視。" };
+    if (r.ok) return { s: "ok", note: "" };
+    if ([401, 403, 404, 410].includes(r.status)) return { s: "bad", note: `打不開（HTTP ${r.status}），請確認網址與分享設定。` };
+    return { s: "unknown", note: `HTTP ${r.status}` };
+  } catch {
+    return { s: "unknown", note: "連線逾時" };
+  }
+}
+
+const probeBoth = async (exp, self) => {
+  const [a, b] = await Promise.all([probeLink(exp), probeLink(self)]);
+  return [a ? JSON.stringify(a) : null, b ? JSON.stringify(b) : null];
+};
+
 async function courseRow(env, course) {
   return env.CLASS_DB.prepare("SELECT slug, submit_open_at, deadline_at FROM courses WHERE slug = ?").bind(course).first();
 }
@@ -86,11 +114,12 @@ const WINDOW_MSG = { notyet: "繳交尚未開放。", closed: "已超過繳交�
 // 學生頁 /me 用：這門課的繳交狀態
 export async function submissionOf(env, course, sid) {
   const s = await env.CLASS_DB.prepare(
-    "SELECT topic, filename, size, uploaded_at, uploads, entries, video_exp, video_self, links_at, file_key FROM submissions WHERE course = ? AND sid = ?",
+    "SELECT topic, filename, size, uploaded_at, uploads, entries, video_exp, video_self, links_at, exp_check, self_check, file_key FROM submissions WHERE course = ? AND sid = ?",
   ).bind(course, sid).first();
   if (!s) return null;
-  const { file_key, entries, ...rest } = s;
-  return { ...rest, hasFile: Boolean(file_key), entries: entries ? JSON.parse(entries) : null };
+  const { file_key, entries, exp_check, self_check, ...rest } = s;
+  return { ...rest, hasFile: Boolean(file_key), entries: entries ? JSON.parse(entries) : null,
+    expCheck: exp_check ? JSON.parse(exp_check) : null, selfCheck: self_check ? JSON.parse(self_check) : null };
 }
 
 // 讀 multipart 表單；超過大小在讀進記憶體之前就擋掉
@@ -117,15 +146,17 @@ async function store(env, { course, sid, topic, file, by, links }) {
     customMetadata: { course, sid, filename: encodeURIComponent(name), sha256: hash },
   });
   const now = Date.now();
+  const [ce, cs] = links ? await probeBoth(links.exp, links.self) : [null, null];
   await env.CLASS_DB.prepare(
-    `INSERT INTO submissions (course, sid, topic, file_key, filename, size, sha256, entries, uploaded_at, uploaded_by, uploads, video_exp, video_self, links_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13)
+    `INSERT INTO submissions (course, sid, topic, file_key, filename, size, sha256, entries, uploaded_at, uploaded_by, uploads, video_exp, video_self, links_at, exp_check, self_check)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?15, ?16)
      ON CONFLICT (course, sid) DO UPDATE SET topic = ?3, file_key = ?4, filename = ?5, size = ?6, sha256 = ?7, entries = ?8,
        uploaded_at = ?9, uploaded_by = ?10, uploads = uploads + 1,
        video_exp = CASE WHEN ?14 THEN ?11 ELSE video_exp END, video_self = CASE WHEN ?14 THEN ?12 ELSE video_self END,
-       links_at = CASE WHEN ?14 THEN ?13 ELSE links_at END`,
+       links_at = CASE WHEN ?14 THEN ?13 ELSE links_at END,
+       exp_check = CASE WHEN ?14 THEN ?15 ELSE exp_check END, self_check = CASE WHEN ?14 THEN ?16 ELSE self_check END`,
   ).bind(course, sid, topic, key, name, file.size, hash, JSON.stringify(entries), now, by,
-    links?.exp ?? null, links?.self ?? null, links ? now : null, links ? 1 : 0).run();
+    links?.exp ?? null, links?.self ?? null, links ? now : null, links ? 1 : 0, ce, cs).run();
   return { size: file.size, entries, name };
 }
 
@@ -179,10 +210,11 @@ async function saveLinks(env, user, body) {
   let exp, self;
   try { exp = cleanUrl(body.videoExp); self = cleanUrl(body.videoSelf); } catch (e) { return fail(400, "bad-url", e.message); }
   const now = Date.now();
+  const [ce, cs] = await probeBoth(exp, self);
   await env.CLASS_DB.prepare(
-    `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-     ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6`,
-  ).bind(course, user.sid, r.topic, exp, self, now).run();
+    `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at, exp_check, self_check) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+     ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6, exp_check = ?7, self_check = ?8`,
+  ).bind(course, user.sid, r.topic, exp, self, now, ce, cs).run();
   await log(env, user.email, "submit-links", { course, sid: user.sid, detail: [exp ? "實驗影片" : "", self ? "自述影片" : ""].filter(Boolean).join("、") || "(清空)" });
   return json({ ok: true });
 }
@@ -204,7 +236,7 @@ async function list(env, url) {
   if (!c) return fail(404, "no-course", "沒有這門課。");
   const { results } = await env.CLASS_DB.prepare(
     `SELECT r.sid, r.name, r.klass, r.status, g.topic AS registered, s.topic, s.filename, s.size, s.sha256, s.entries,
-            s.uploaded_at, s.uploaded_by, s.uploads, s.video_exp, s.video_self, s.links_at, s.file_key IS NOT NULL AS has_file
+            s.uploaded_at, s.uploaded_by, s.uploads, s.video_exp, s.video_self, s.links_at, s.exp_check, s.self_check, s.file_key IS NOT NULL AS has_file
        FROM roster r
        LEFT JOIN registrations g ON g.course = r.course AND g.sid = r.sid
        LEFT JOIN submissions s ON s.course = r.course AND s.sid = r.sid
@@ -215,7 +247,8 @@ async function list(env, url) {
     window: windowOf(c),
     storage: Boolean(env.CLASS_FILES),
     maxMb: MAX_MB,
-    rows: results.map((r) => ({ ...r, has_file: Boolean(r.has_file), entries: r.entries ? JSON.parse(r.entries) : null, title: r.registered ? findTopic(course, r.registered)?.title ?? null : null })),
+    rows: results.map((r) => ({ ...r, has_file: Boolean(r.has_file), entries: r.entries ? JSON.parse(r.entries) : null,
+      exp_check: r.exp_check ? JSON.parse(r.exp_check) : null, self_check: r.self_check ? JSON.parse(r.self_check) : null, title: r.registered ? findTopic(course, r.registered)?.title ?? null : null })),
   });
 }
 
@@ -255,10 +288,11 @@ async function teacherLinks(env, user, body) {
   let exp, self;
   try { exp = cleanUrl(body.videoExp); self = cleanUrl(body.videoSelf); } catch (e) { return fail(400, "bad-url", e.message); }
   const now = Date.now();
+  const [ce, cs] = await probeBoth(exp, self);
   await env.CLASS_DB.prepare(
-    `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-     ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6`,
-  ).bind(course, sid, r.topic, exp, self, now).run();
+    `INSERT INTO submissions (course, sid, topic, video_exp, video_self, links_at, exp_check, self_check) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+     ON CONFLICT (course, sid) DO UPDATE SET video_exp = ?4, video_self = ?5, links_at = ?6, exp_check = ?7, self_check = ?8`,
+  ).bind(course, sid, r.topic, exp, self, now, ce, cs).run();
   await log(env, user.email, "admin-submit-links", { course, sid, detail: [exp ? "實驗影片" : "", self ? "自述影片" : ""].filter(Boolean).join("、") || "(清空)" });
   return json({ ok: true });
 }
