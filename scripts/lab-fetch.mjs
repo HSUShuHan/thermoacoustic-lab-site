@@ -37,6 +37,7 @@ const rows = JSON.parse(wrangler("d1", "execute", "thermoacoustic-class", where,
 mkdirSync(out, { recursive: true });
 let got = 0, kept = 0, bad = 0;
 for (const r of rows) {
+  r.course = course;
   r.topic = r.topic ?? r.registered ?? "未登記";
   r.zip = "";
   if (!r.file_key) continue;
@@ -53,7 +54,7 @@ for (const r of rows) {
 
 const esc = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 const iso = (ms) => (ms ? new Date(ms + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ") : "");
-const cols = ["sid", "name", "klass", "topic", "zip", "filename", "size", "uploaded_at", "uploads", "uploaded_by", "video_exp", "video_self", "sha256"];
+const cols = ["course", "sid", "name", "klass", "topic", "zip", "filename", "size", "uploaded_at", "uploads", "uploaded_by", "video_exp", "video_self", "sha256"];
 const lines = [cols.join(",")];
 for (const r of rows) lines.push(cols.map((c) => esc(c === "uploaded_at" ? iso(r[c]) : r[c])).join(","));
 writeFileSync(join(out, "submissions.csv"), "﻿" + lines.join("\r\n") + "\r\n");
