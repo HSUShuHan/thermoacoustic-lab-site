@@ -107,7 +107,7 @@ async function studentEmail(env, sid) {
   return row?.actor && row.actor.includes("@") ? row.actor : `t${sid}@ntut.org.tw`;
 }
 
-// kind：upload（學生上傳）、links（學生只改連結）、teacher-upload、teacher-links
+// kind：upload（學生上傳）、links（學生只改連結）、teacher-upload、teacher-links。三項交齊後的每次變動都寄，作為最後版本的紀錄
 export async function sendReceipt(env, { course, sid, kind, title }) {
   try {
     const s = await env.CLASS_DB.prepare(
@@ -122,20 +122,20 @@ export async function sendReceipt(env, { course, sid, kind, title }) {
       return !v ? "" : v.s === "bad" ? `（系統試開：別人打不開。${v.note}）` : v.s === "ok" ? "（系統試開：別人打得開）" : "（系統暫時無法確認，請自己用無痕視窗開開看）";
     };
     const bad = [s.exp_check, s.self_check].some((c) => c && JSON.parse(c).s === "bad");
-    const missing = [!s.file_key && "壓縮檔", !s.video_exp && "實驗影片", !s.video_self && "自述影片"].filter(Boolean);
-    const status = missing.length ? `還缺${missing.join("、")}。三項都要在期限前交齊，缺任何一項不予評分。`
-      : bad ? "三項都填了，但有影片連結別人打不開，請改好分享設定後再按一次「只儲存影片連結」。"
-      : "三項都已繳交。期限前仍可重新上傳或修改連結，以最後一次為準。";
+    // 三項（壓縮檔、兩支影片連結）都交齊才算繳交成功、才寄信；還缺的只算暫存，學生頁會列出缺什麼
+    if (!s.file_key || !s.video_exp || !s.video_self) return;
+    const status = bad ? "三項都已收到，但有影片連結別人打不開，請改好分享設定後再按一次「只儲存影片連結」。"
+      : "三項都已收到。期限前仍可重新上傳或修改連結，以最後一次為準。";
     const lines = [
       `${s.name} 同學你好：`,
       "",
-      `課堂系統已收到你的${s.course_name}實驗作業${kind.startsWith("teacher") ? "（這次由老師代為處理）" : ""}，目前的繳交內容如下，以最後一次為準。`,
+      `你的${s.course_name}實驗作業已繳交成功${kind.startsWith("teacher") ? "（這次由老師代為處理）" : ""}，目前的繳交內容如下，以最後一次為準。`,
       "",
       `題號：${s.topic ?? "未登記"}${title ? ` ${title}` : ""}`,
-      s.file_key ? `壓縮檔：${s.filename}（${size(s.size)}，第 ${s.uploads} 次上傳，${fmtTime(s.uploaded_at)}）` : "壓縮檔：尚未上傳",
-      ...(s.file_key ? [`檔案指紋（SHA-256）：${s.sha256}`] : []),
-      `實驗影片：${s.video_exp ? s.video_exp + check(s.exp_check) : "未填"}`,
-      `自述影片：${s.video_self ? s.video_self + check(s.self_check) : "未填"}`,
+      `壓縮檔：${s.filename}（${size(s.size)}，第 ${s.uploads} 次上傳，${fmtTime(s.uploaded_at)}）`,
+      `檔案指紋（SHA-256）：${s.sha256}`,
+      `實驗影片：${s.video_exp}${check(s.exp_check)}`,
+      `自述影片：${s.video_self}${check(s.self_check)}`,
       "",
       `狀態：${status}`,
       `繳交期限：${fmtTime(s.deadline_at)}`,
@@ -146,13 +146,12 @@ export async function sendReceipt(env, { course, sid, kind, title }) {
       "許書涵",
       "",
       "—",
-      `Submission notice for ${s.sid}: zip ${s.file_key ? `${s.filename} (${size(s.size)}, upload #${s.uploads})` : "not uploaded"}; ` +
-        `experiment video ${s.video_exp ? "provided" : "missing"}; self-explanation video ${s.video_self ? "provided" : "missing"}. ` +
-        `All three are required by the deadline. Details: ${SITE}/class/`,
+      `Submission confirmed for ${s.sid}: ${s.filename} (${size(s.size)}, upload #${s.uploads}) and both video links received. ` +
+        `You can re-upload or edit the links until the deadline. Details: ${SITE}/class/`,
     ];
     const r = await send(env, {
       to: await studentEmail(env, sid),
-      subject: `【${s.course_name}實驗作業】${missing.length ? `繳交通知 ${s.sid}（還缺${missing.join("、")}）` : `繳交成功通知 ${s.sid}`}`,
+      subject: `【${s.course_name}實驗作業】繳交成功通知 ${s.sid}`,
       text: lines.join("\r\n"),
     });
     if (r.sent) {

@@ -222,13 +222,13 @@ function submitCard(c) {
       <li>超過 ${sb.maxMb} MB 多半是手機照片太大，先把照片縮小再壓縮。</li>
       <li>截止前可以重新上傳，系統只保留最後一份；截止後就不能再上傳或改連結。</li>
       <li>儲存連結時系統會試開影片，別人打不開會標紅字；建議再自己用瀏覽器的無痕視窗開一次確認。</li>
-      <li>繳交成功後，系統會<b>寄信通知</b>到你的學校信箱（t學號@ntut.org.tw），列出這次交了什麼、還缺什麼；修改連結也會通知。</li>`,
+      <li>壓縮檔與兩支影片連結<b>三項都交齊</b>才算繳交成功，系統會寄信通知到你的學校信箱（t學號@ntut.org.tw）；之後再重傳或改連結，也會再通知一次。還沒交齊只算暫存，不會寄信。</li>`,
       `<li>Compress the whole report folder (.tex files, the compiled PDF, data CSV, Tracker files, photos) into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip.</li>
       <li>Do not put videos in the zip: upload them to YouTube (unlisted) or Google Drive, set sharing to "anyone with the link can view", and paste the links above.</li>
       <li>Files over ${sb.maxMb} MB are usually caused by full-size phone photos; shrink the photos before compressing.</li>
       <li>You can re-upload until the deadline; only the last upload is kept. After the deadline, uploads and link edits are closed.</li>
       <li>When you save the links, the system tries to open the videos and flags any that others cannot open in red. It is still worth opening them yourself in a private browser window.</li>
-      <li>After a successful submission, the system <b>emails a notification</b> to your school account listing what you have submitted and what is still missing; link changes are notified too.</li>`)}
+      <li>Your submission is complete only when the zip and <b>both video links</b> are in; the system then emails a confirmation to your school account, and again after any later change. Until then it is only saved as a draft and no email is sent.</li>`)}
     </ul>
   </div>`;
 }

@@ -256,7 +256,7 @@ function mailPanel() {
     <button class="btn sm" id="mail-connect" style="margin-left:8px">用學校帳號連接 Gmail</button>
     <br><span class="small">Google 會顯示「這個應用程式未經驗證」，按「進階」→「前往」再允許「傳送電子郵件」即可。系統只能寄信，不能讀你的信。</span></div>`;
   return `<div class="note${m.last_error ? " warn" : " ok"}">繳交通知信由 <b>${esc(m.email)}</b> 寄出（${fmt(m.connected_at)} 連接${m.last_ok_at ? `，最近一次成功 ${fmt(m.last_ok_at)}` : ""}）。
-    學生上傳、修改影片連結（同一人 10 分鐘內最多一封）或老師代傳後，寄信通知學生的學校信箱，寄件備份留在你的 Gmail。
+    學生的壓縮檔與兩支影片連結三項交齊後寄信通知學生的學校信箱；之後重傳、改連結（同一人 10 分鐘內最多一封）或老師代傳也會再寄。還沒交齊不寄。寄件備份留在你的 Gmail。
     ${m.last_error ? `<br><b>最近一次失敗：</b>${esc(m.last_error)}` : ""}
     <br><button class="btn sm outline" id="mail-test">寄測試信給自己</button> <button class="btn sm danger" id="mail-off">中斷連接</button></div>`;
 }
