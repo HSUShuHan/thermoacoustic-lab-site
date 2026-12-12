@@ -1,4 +1,4 @@
-// 繳交收據信：以老師的學校 Google 帳號經 Gmail API 寄給學生（寄件人就是老師本人，寄件備份留在老師的 Gmail）。
+// 繳交通知信：繳交成功後以老師的學校 Google 帳號經 Gmail API 寄給學生（寄件人就是老師本人，寄件備份留在老師的 Gmail）。
 // 老師在後台按「連接 Gmail」授權一次（只要 gmail.send，不能讀信），refresh token 以 MAIL_KEY（wrangler secret）
 // AES-GCM 加密後存 D1 mail_auth。沒有 MAIL_KEY 或還沒授權時不寄信，其餘功能照常；寄信失敗只記 events，不影響繳交。
 import { fail, json, log } from "./util.mjs";
@@ -141,18 +141,18 @@ export async function sendReceipt(env, { course, sid, kind, title }) {
       `繳交期限：${fmtTime(s.deadline_at)}`,
       `繳交頁面：${SITE}/class/`,
       "",
-      "這封信由課堂系統自動寄出，請保留作為繳交紀錄。有問題直接回覆這封信。",
+      "這封信由課堂系統自動寄出，可留存作為繳交紀錄。有問題直接回覆這封信。",
       "",
       "許書涵",
       "",
       "—",
-      `Submission receipt for ${s.sid}: zip ${s.file_key ? `${s.filename} (${size(s.size)}, upload #${s.uploads})` : "not uploaded"}; ` +
+      `Submission notice for ${s.sid}: zip ${s.file_key ? `${s.filename} (${size(s.size)}, upload #${s.uploads})` : "not uploaded"}; ` +
         `experiment video ${s.video_exp ? "provided" : "missing"}; self-explanation video ${s.video_self ? "provided" : "missing"}. ` +
         `All three are required by the deadline. Details: ${SITE}/class/`,
     ];
     const r = await send(env, {
       to: await studentEmail(env, sid),
-      subject: `【${s.course_name}實驗作業】繳交收據 ${s.sid}${missing.length ? `（還缺${missing.join("、")}）` : ""}`,
+      subject: `【${s.course_name}實驗作業】${missing.length ? `繳交通知 ${s.sid}（還缺${missing.join("、")}）` : `繳交成功通知 ${s.sid}`}`,
       text: lines.join("\r\n"),
     });
     if (r.sent) {
@@ -180,7 +180,7 @@ export async function handleMail(request, env, url, user, body, path) {
       const r = await send(env, {
         to: user.email,
         subject: "【課堂系統】Gmail 寄信測試",
-        text: `這是課堂系統的寄信測試，寄出時間 ${fmtTime(Date.now())}。收到這封信，表示繳交收據可以正常寄出。`,
+        text: `這是課堂系統的寄信測試，寄出時間 ${fmtTime(Date.now())}。收到這封信，表示繳交通知信可以正常寄出。`,
       });
       if (r.skipped) return fail(409, "no-mail", "還沒連接 Gmail。");
       return json({ ok: true, to: user.email });

@@ -56,7 +56,7 @@ const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
 const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者填志願）", phase2: "第二階段（全班先選先得）", closed: "選題已截止" };
 const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程", prefs: "填志願", alloc: "志願分配",
-  submit: "上傳作業", "submit-links": "填影片連結", "mail-receipt": "寄出繳交收據", "mail-fail": "繳交收據寄送失敗", "mail-connect": "連接 Gmail", "mail-disconnect": "中斷 Gmail", "admin-submit": "老師代傳作業", "admin-submit-links": "老師代填影片連結",
+  submit: "上傳作業", "submit-links": "填影片連結", "mail-receipt": "寄出繳交通知", "mail-fail": "繳交通知寄送失敗", "mail-connect": "連接 Gmail", "mail-disconnect": "中斷 Gmail", "admin-submit": "老師代傳作業", "admin-submit-links": "老師代填影片連結",
   "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次", "rollcall-delete": "刪除點名", "link-denied": "投影片連結被拒", "link-revoke": "作廢投影片連結" };
 const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
@@ -247,16 +247,16 @@ function renderSubmit() {
     <input type="file" id="upfile" accept=".zip,application/zip" class="hidden">`;
 }
 
-// 繳交收據信：以老師的學校 Google 帳號寄出
+// 繳交通知信：以老師的學校 Google 帳號寄出
 function mailPanel() {
   const m = mail;
   if (!m) return "";
-  if (!m.configured) return '<div class="note warn">繳交收據信：伺服器還沒設定寄信金鑰（MAIL_KEY），請 Claude 設定。</div>';
-  if (!m.email) return `<div class="note warn">繳交收據信：還沒連接 Gmail，學生上傳後不會收到收據。
+  if (!m.configured) return '<div class="note warn">繳交通知信：伺服器還沒設定寄信金鑰（MAIL_KEY），請 Claude 設定。</div>';
+  if (!m.email) return `<div class="note warn">繳交通知信：還沒連接 Gmail，學生繳交後不會收到通知。
     <button class="btn sm" id="mail-connect" style="margin-left:8px">用學校帳號連接 Gmail</button>
     <br><span class="small">Google 會顯示「這個應用程式未經驗證」，按「進階」→「前往」再允許「傳送電子郵件」即可。系統只能寄信，不能讀你的信。</span></div>`;
-  return `<div class="note${m.last_error ? " warn" : " ok"}">繳交收據信由 <b>${esc(m.email)}</b> 寄出（${fmt(m.connected_at)} 連接${m.last_ok_at ? `，最近一次成功 ${fmt(m.last_ok_at)}` : ""}）。
-    學生上傳、修改影片連結（同一人 10 分鐘內最多一封）或老師代傳後，寄一封收據到學生的學校信箱，寄件備份留在你的 Gmail。
+  return `<div class="note${m.last_error ? " warn" : " ok"}">繳交通知信由 <b>${esc(m.email)}</b> 寄出（${fmt(m.connected_at)} 連接${m.last_ok_at ? `，最近一次成功 ${fmt(m.last_ok_at)}` : ""}）。
+    學生上傳、修改影片連結（同一人 10 分鐘內最多一封）或老師代傳後，寄信通知學生的學校信箱，寄件備份留在你的 Gmail。
     ${m.last_error ? `<br><b>最近一次失敗：</b>${esc(m.last_error)}` : ""}
     <br><button class="btn sm outline" id="mail-test">寄測試信給自己</button> <button class="btn sm danger" id="mail-off">中斷連接</button></div>`;
 }
@@ -268,7 +268,7 @@ document.addEventListener("click", async (ev) => {
     return loadSubmit();
   }
   if (ev.target.closest("#mail-off")) {
-    if (!confirm("中斷 Gmail 連接？之後學生上傳不會再收到收據，直到重新連接。")) return;
+    if (!confirm("中斷 Gmail 連接？之後學生繳交不會再收到通知，直到重新連接。")) return;
     try { await api("/admin/mail/disconnect", {}); toast("已中斷"); } catch (e) { toast(e.message, true); }
     return loadSubmit();
   }

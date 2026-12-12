@@ -74,7 +74,7 @@ async function login(request, env, url) {
   const next = safeNext(url.searchParams.get("next"));
   const as = url.searchParams.get("as");
   const mode = as === "classroom" ? "classroom" : as === "mail" ? "mail" : "";
-  // 連接 Gmail（寄繳交收據）：只有已登入的老師可以發起，另外要 gmail.send 與離線存取
+  // 連接 Gmail（寄繳交通知信）：只有已登入的老師可以發起，另外要 gmail.send 與離線存取
   const teacher = mode === "mail" ? await currentUser(request, env) : null;
   if (mode === "mail" && teacher?.role !== "teacher") return redirect("/class/admin.html");
   if (env.DEV_LOGIN === "1" && url.searchParams.get("dev")) {

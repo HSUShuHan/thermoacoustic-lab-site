@@ -172,7 +172,7 @@ function fileResponse(obj, downloadName) {
   });
 }
 
-// 繳交收據信在回應送出後才寄（waitUntil），不拖慢學生的上傳
+// 繳交通知信在回應送出後才寄（waitUntil），不拖慢學生的上傳
 function receipt(ctx, env, course, sid, topic, kind) {
   const job = sendReceipt(env, { course, sid, kind, title: topic ? findTopic(course, topic)?.title ?? "" : "" });
   if (ctx?.waitUntil) ctx.waitUntil(job);
