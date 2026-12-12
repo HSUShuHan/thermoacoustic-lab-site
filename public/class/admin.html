@@ -34,6 +34,7 @@
   <section id="app" class="hidden">
     <div class="tabs" role="tablist" id="modes" style="border-bottom:0;margin:0">
       <button role="tab" data-mode="lab" style="font-size:20px;font-family:var(--font-serif)">實驗作業</button>
+      <button role="tab" data-mode="submit" style="font-size:20px;font-family:var(--font-serif)">繳交</button>
       <button role="tab" data-mode="attend" style="font-size:20px;font-family:var(--font-serif)">點名</button>
     </div>
     <div class="tabs" role="tablist" id="course-tabs">
@@ -55,6 +56,7 @@ const fromLocal = (v) => (v ? Date.parse(`${v}:00+08:00`) : null);
 const fmt = (ms) => (ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace("T", " ") : "");
 const PHASE = { notyet: "尚未開放", phase1: "第一階段（不及格者填志願）", phase2: "第二階段（全班先選先得）", closed: "選題已截止" };
 const ACTION = { login: "登入", "login-denied": "登入被拒", select: "選題", switch: "換題", cancel: "取消", "admin-assign": "教師指定", "admin-schedule": "修改時程", prefs: "填志願", alloc: "志願分配",
+  submit: "上傳作業", "submit-links": "填影片連結", "admin-submit": "老師代傳作業", "admin-submit-links": "老師代填影片連結",
   "checkin-shared-device": "同一支手機替兩人簽到", "checkin-locked": "現場碼錯太多次", "rollcall-delete": "刪除點名", "link-denied": "投影片連結被拒", "link-revoke": "作廢投影片連結" };
 const ST = { present: "出席", pending: "待確認", absent: "缺席" };
 
@@ -76,7 +78,7 @@ async function api(path, body) {
 }
 
 let course = localStorage.getItem("cls-course") || "dynamics";
-let mode = location.hash === "#attend" ? "attend" : localStorage.getItem("cls-mode") || "lab";
+let mode = location.hash === "#attend" ? "attend" : location.hash === "#submit" ? "submit" : localStorage.getItem("cls-mode") || "lab";
 let data = null;
 
 function render() {
@@ -103,6 +105,7 @@ function render() {
       <label>第一階段開放（不及格者填志願）<input type="datetime-local" name="phase1_at" value="${toLocal(d.course.phase1_at)}"></label>
       <label>第二階段開放（分配志願、全班選題）<input type="datetime-local" name="phase2_at" value="${toLocal(d.course.phase2_at)}"></label>
       <label>選題／換題截止<input type="datetime-local" name="select_end" value="${toLocal(d.course.select_end)}"></label>
+      <label>開放繳交<input type="datetime-local" name="submit_open_at" value="${toLocal(d.course.submit_open_at)}"></label>
       <label>繳交截止<input type="datetime-local" name="deadline_at" value="${toLocal(d.course.deadline_at)}"></label>
       <div><button class="btn sm" type="submit">儲存時程</button></div>
     </form>
@@ -158,7 +161,7 @@ function render() {
     ev.preventDefault();
     const f = new FormData(ev.target);
     const body = { course };
-    for (const k of ["phase1_at", "phase2_at", "select_end", "deadline_at"]) body[k] = fromLocal(f.get(k));
+    for (const k of ["phase1_at", "phase2_at", "select_end", "submit_open_at", "deadline_at"]) body[k] = fromLocal(f.get(k));
     try { await api("/admin/schedule", body); toast("時程已儲存"); load(); } catch (e) { toast(e.message, true); }
   };
 }
@@ -167,6 +170,7 @@ async function load() {
   document.querySelectorAll("#course-tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.course === course));
   document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === mode));
   if (mode === "attend") return loadAttend();
+  if (mode === "submit") return loadSubmit();
   try {
     data = await api(`/admin/overview?course=${course}`);
   } catch (e) {
@@ -190,6 +194,84 @@ document.querySelectorAll("#modes button").forEach((b) => b.onclick = () => {
   mode = b.dataset.mode;
   localStorage.setItem("cls-mode", mode);
   load();
+});
+
+// ---------- 繳交 ----------
+let subs = null;
+const WIN = { notyet: "尚未開放", open: "開放中", closed: "已截止" };
+
+async function loadSubmit() {
+  try {
+    subs = await api(`/admin/submissions?course=${course}`);
+  } catch (e) {
+    if (e.status === 401 || e.status === 404) { $("#app").classList.add("hidden"); $("#guest").classList.remove("hidden"); return; }
+    return toast(e.message, true);
+  }
+  $("#app").classList.remove("hidden");
+  renderSubmit();
+}
+
+function renderSubmit() {
+  const d = subs;
+  const active = d.rows.filter((r) => r.status === "active");
+  const reg = active.filter((r) => r.registered);
+  const files = d.rows.filter((r) => r.has_file);
+  const full = d.rows.filter((r) => r.has_file && r.video_exp && r.video_self);
+  const mb = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const vid = (u, label) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${label}</a>` : '<span class="muted">—</span>');
+  $("#view").innerHTML = `
+    ${d.storage ? "" : '<div class="note warn">檔案儲存空間（Cloudflare R2）尚未開通，學生還不能上傳。開通後請 Claude 建立 bucket、加上綁定並部署。</div>'}
+    <div class="stats">
+      <div class="stat"><b style="font-size:18px">${WIN[d.window]}</b><span>${fmt(d.course.submit_open_at)} 開放 · ${fmt(d.course.deadline_at)} 截止</span></div>
+      <div class="stat"><b>${files.length}</b><span>已上傳壓縮檔（已登記題目 ${reg.length} 人）</span></div>
+      <div class="stat"><b>${full.length}</b><span>三項齊全（壓縮檔＋兩支影片）</span></div>
+    </div>
+    <p class="muted small">學生在 /class 上傳一個 .zip（上限 ${d.maxMb} MB，伺服器會先確認裡面有 PDF 與 .tex），另填兩支影片連結；截止前可重傳，只保留最後一份。
+      開放與截止時間在「實驗作業」分頁的時程修改。Email 交來的可以在下表「代傳」，截止後也能代傳。</p>
+    <p class="small"><a href="/api/class/admin/submissions.csv?course=${course}">下載繳交清單 CSV</a>
+      <span class="muted">· 全部下載與自動初審：在 Mac 上執行 <code>node scripts/lab-fetch.mjs --course ${course} --out &lt;資料夾&gt;</code>，再跑 115-1/實驗作業初審/review.py（見該資料夾的 README）。</span></p>
+    <div class="scroll"><table>
+      <thead><tr><th>學號</th><th>姓名</th><th>題號</th><th>壓縮檔</th><th>上傳時間</th><th>實驗影片</th><th>自述影片</th><th></th></tr></thead>
+      <tbody>${d.rows.map((r) => `<tr class="${r.status === "active" ? "" : "withdrawn"}">
+        <td class="num">${r.sid}</td><td style="white-space:nowrap">${esc(r.name)}</td>
+        <td class="num">${esc(r.topic ?? r.registered ?? "")}${r.topic && r.registered && r.topic !== r.registered ? ` <span class="small" style="color:var(--accent-700)" title="上傳時的題號與目前登記不同">→ ${esc(r.registered)}</span>` : ""}</td>
+        <td class="small">${r.has_file ? `<a href="/api/class/admin/submission?course=${course}&sid=${r.sid}">${esc(r.filename)}</a><br><span class="muted">${mb(r.size)} · ${r.entries ? `${r.entries.n} 個檔案` : ""}</span>` : '<span class="muted">—</span>'}</td>
+        <td class="num small">${r.has_file ? `${fmt(r.uploaded_at)}${r.uploads > 1 ? `<br><span class="muted">第 ${r.uploads} 次</span>` : ""}${r.uploaded_by && !r.uploaded_by.startsWith(`t${r.sid}@`) && !r.uploaded_by.startsWith(`${r.sid}@`) ? '<br><span class="muted">老師代傳</span>' : ""}` : ""}</td>
+        <td>${vid(r.video_exp, "開啟")}</td><td>${vid(r.video_self, "開啟")}</td>
+        <td style="white-space:nowrap">${r.status === "active" && d.storage ? `<button class="btn sm outline" data-upfor="${r.sid}" data-name="${esc(r.name)}">代傳</button> ` : ""}${r.status === "active" ? `<button class="btn sm outline" data-linksfor="${r.sid}">連結</button>` : ""}</td>
+      </tr>`).join("")}</tbody>
+    </table></div>
+    <input type="file" id="upfile" accept=".zip,application/zip" class="hidden">`;
+}
+
+document.addEventListener("click", async (ev) => {
+  const up = ev.target.closest("[data-upfor]");
+  const lk = ev.target.closest("[data-linksfor]");
+  if (up) {
+    const input = $("#upfile");
+    input.value = "";
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      if (!confirm(`替 ${up.dataset.upfor} ${up.dataset.name} 上傳 ${file.name}（${(file.size / 1048576).toFixed(1)} MB）？已有的檔案會被取代。`)) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      toast("上傳中…");
+      const res = await fetch(`/api/class/admin/submit?course=${course}&sid=${up.dataset.upfor}`, { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) toast("已代傳"); else toast(data.message || "上傳失敗", true);
+      loadSubmit();
+    };
+    input.click();
+  } else if (lk) {
+    const r = subs.rows.find((x) => x.sid === lk.dataset.linksfor);
+    const exp = prompt(`${r.sid} ${r.name} 的實驗影片連結（留空＝清除）`, r.video_exp ?? "");
+    if (exp === null) return;
+    const self = prompt(`${r.sid} ${r.name} 的自述影片連結（留空＝清除）`, r.video_self ?? "");
+    if (self === null) return;
+    try { await api("/admin/submit-links", { course, sid: r.sid, videoExp: exp, videoSelf: self }); toast("連結已儲存"); } catch (e) { toast(e.message, true); }
+    loadSubmit();
+  }
 });
 
 // ---------- 點名 ----------

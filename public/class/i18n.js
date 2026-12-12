@@ -36,6 +36,21 @@
     "老師已把你這次標記為缺席，有問題請直接找老師。": "The instructor has marked you absent for this session. Please talk to the instructor if this is wrong.",
     "這支手機這堂課已經幫另一位同學簽到過了。請用自己的手機簽到，或下課找老師。": "This phone has already checked in another student for this class. Use your own phone, or see the instructor after class.",
     "這支手機這堂課已經幫另一位同學簽到過了。": "This phone has already checked in another student for this class.",
+    "繳交功能尚未開通，請稍後再試，或照說明頁用 Email 繳交。": "Online submission is not available yet. Please try again later, or submit by email as described in the lab assignment guide.",
+    "你還沒有登記題目，請先選題再繳交。": "You have not registered a topic. Pick a topic before submitting.",
+    "繳交尚未開放。": "Submission is not open yet.",
+    "已超過繳交期限，無法再上傳或修改。有特殊狀況請聯絡老師。": "The deadline has passed; you can no longer upload or edit. Contact the instructor if you have special circumstances.",
+    "這不是 zip 壓縮檔（或檔案是空的）。請把整個資料夾壓縮成 .zip 再上傳。": "This is not a zip file (or it is empty). Compress the whole folder into a .zip and upload again.",
+    "壓縮檔損毀，讀不到檔案清單。請重新壓縮後再上傳。": "The zip file is damaged and its file list cannot be read. Compress it again and re-upload.",
+    "壓縮檔設了密碼，老師打不開。請不加密碼重新壓縮。": "The zip file is password-protected and cannot be opened. Compress it again without a password.",
+    "壓縮檔裡沒有 PDF。請先用 XeLaTeX 編譯報告，連同編譯出的 PDF 一起壓縮。": "There is no PDF in the zip. Compile your report with XeLaTeX and include the PDF.",
+    "壓縮檔裡沒有 .tex 檔。請把整個報告資料夾（含 LaTeX 原始檔）一起壓縮。": "There is no .tex file in the zip. Compress the whole report folder, including the LaTeX source.",
+    "只收 .zip 壓縮檔（不收 .rar、.7z）。": "Only .zip files are accepted (not .rar or .7z).",
+    "請選擇要上傳的 zip 檔。": "Choose a zip file to upload.",
+    "上傳的資料格式不對，請重新整理頁面再試一次。": "The upload was malformed. Reload the page and try again.",
+    "影片連結太長。": "The video link is too long.",
+    "影片連結要是 https:// 開頭的網址。": "Video links must be web addresses starting with https://.",
+    "你還沒有上傳檔案。": "You have not uploaded a file yet.",
   };
   // 中英並列的頁面用：不論目前語言，取伺服器訊息的英文（沒有對照則空字串）
   window.trMsgEn = (m) => {

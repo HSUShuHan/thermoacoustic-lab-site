@@ -86,3 +86,15 @@ html.en .l-zh, html:not(.en) .l-en { display: none !important; }
 .top .tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 8px; min-width: 0; }
 .top .btn { white-space: nowrap; }
 .top .tools .who button { margin-left: 8px; }
+/* 實驗作業繳交 */
+.sub-status { list-style: none; padding: 0; margin: 8px 0 12px; font-size: 14px; }
+.sub-status li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; }
+.sub-status li > span:last-child { flex: 1; min-width: 0; }
+.sub-status .mk { font-weight: 600; min-width: 1.2em; }
+.sub-status .mk.y { color: var(--ok); }
+.sub-status .mk.n { color: var(--accent-700); }
+.sub-form label { display: block; font-size: 13px; color: var(--gray-500); margin: 10px 0 0; }
+.sub-form input[type="url"], .sub-form input[type="file"] { display: block; width: 100%; margin-top: 4px; }
+.sub-form .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.bar { height: 8px; background: var(--gray-200); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--brand-800); transition: width .2s; }

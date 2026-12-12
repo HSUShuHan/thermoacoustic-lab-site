@@ -1,4 +1,4 @@
-// 課堂互動系統 API（/api/class/*）。目前功能：學校 Google 登入、實驗作業選題、教師後台、點名（attend.mjs）、快問快答（quiz.mjs）。
+// 課堂互動系統 API（/api/class/*）。目前功能：學校 Google 登入、實驗作業選題與繳交（submit.mjs）、教師後台、點名（attend.mjs）、快問快答（quiz.mjs）。
 // 身分：學生以學校 Google 帳號登入（格式見 studentId），學號比對 D1 名冊；教師 email 列在 TEACHER_EMAILS。
 // 教室電腦用「課堂模式」（role = classroom）：老師手機掃螢幕上的 QR 核准，或在電腦上用 Google 登入；
 // 只能操作點名，看不到成績與匯出，關閉瀏覽器即失效，最長 3 小時，可從後台遠端登出。
@@ -8,6 +8,7 @@ import { CAPACITY, findTopic, paramFor, topicList } from "./topics.mjs";
 import { DAY, cookies, fail, json, log, randomToken, redirect, setCookie, sha256 } from "./util.mjs";
 import { handleAttend } from "./attend.mjs";
 import { handleQuiz } from "./quiz.mjs";
+import { MAX_MB, handleSubmit, handleSubmitUpload, submissionOf, windowOf } from "./submit.mjs";
 
 const COOKIE = "cls";
 const STATE_COOKIE = "cls_state";
@@ -235,7 +236,7 @@ async function me(env, user) {
   if (user.role === "teacher" || user.role === "classroom") return json({ email: user.email, role: user.role, course: user.course });
   const { results: rows } = await env.CLASS_DB.prepare(
     `SELECT r.*, c.name AS course_name, c.semester, c.lab_url, c.phase1_at, c.phase2_at, c.select_end, c.deadline_at,
-            c.allocated_at, g.topic AS my_topic, p.topics AS prefs
+            c.submit_open_at, c.allocated_at, g.topic AS my_topic, p.topics AS prefs
        FROM roster r JOIN courses c ON c.slug = r.course
        LEFT JOIN registrations g ON g.course = r.course AND g.sid = r.sid
        LEFT JOIN preferences p ON p.course = r.course AND p.sid = r.sid
@@ -265,6 +266,10 @@ async function me(env, user) {
       prefs: r.prefs ? JSON.parse(r.prefs) : [],
       maxPrefs: MAX_PREFS,
       order: order ? { rank: order.find((o) => o.sid === r.sid)?.rank, total: order.length } : null,
+      submit: {
+        openAt: r.submit_open_at, deadline: r.deadline_at, window: windowOf(r), enabled: Boolean(env.CLASS_FILES), maxMb: MAX_MB,
+        mine: await submissionOf(env, r.course, r.sid),
+      },
       mine: mine ? { id: mine.id, title: mine.title, gear: mine.gear, en: { title: mine.en.title, gear: mine.en.gear }, param: paramFor(mine, r.sid) } : null,
       topics: topicList(r.course).map((t) => ({
         id: t.id, title: t.title, gear: t.gear, group: t.group,
@@ -381,7 +386,7 @@ async function overview(env, url) {
 
 async function saveSchedule(env, user, body) {
   const { course } = body ?? {};
-  const fields = ["phase1_at", "phase2_at", "select_end", "deadline_at"];
+  const fields = ["phase1_at", "phase2_at", "select_end", "submit_open_at", "deadline_at"];
   const vals = fields.map((f) => (body[f] === null || body[f] === "" ? null : Number(body[f])));
   if (vals.some((v) => v !== null && !Number.isFinite(v))) return fail(400, "bad-time", "時間格式錯誤。");
   const res = await env.CLASS_DB.prepare(
@@ -567,6 +572,10 @@ export async function handleClassApi(request, env, url) {
   const user = await currentUser(request, env);
   if (path === "/auth/logout" && method === "POST") return logout(request, env);
   if (!user) return fail(401, "login", "請先登入。");
+  if (method === "POST" && (path === "/lab/submit" || path === "/admin/submit")) {
+    const res = await handleSubmitUpload(request, env, url, user, path);
+    if (res) return res;
+  }
 
   const body = method === "POST" ? await request.json().catch(() => null) : null;
   if (path === "/me" && method === "GET") return me(env, user);
@@ -576,6 +585,10 @@ export async function handleClassApi(request, env, url) {
   }
   if (path.startsWith("/quiz/")) {
     const res = await handleQuiz(request, env, url, user, body, path);
+    if (res) return res;
+  }
+  if (path.startsWith("/lab/") || path.startsWith("/admin/sub")) {
+    const res = await handleSubmit(request, env, url, user, body, path);
     if (res) return res;
   }
   if (user.role === "student") {

@@ -161,13 +161,114 @@ function renderCourse(c) {
         ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">${L("取消登記", "Cancel registration")}</button>
           <span class="muted small">${L("要換題可以直接在下方按「換成這題」，原題名額會釋出。", "To change topics, press “Switch to this” below; your old seat is released.")}</span></p>` : ""}
       </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(c.labUrl)}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
-    <p class="muted small">${L(`繳交期限 ${fmt(c.schedule.deadline)}。繳交功能 12/28 開放，也可以照說明頁用 Email 繳交。`, `Due ${fmt(c.schedule.deadline)}. Online submission opens Dec 28; you can also submit by email as described in the lab assignment guide.`)}</p>
+    ${submitCard(c)}
     <div class="card" style="padding-top:4px">
       ${groups.map((g) => `<div class="group">${esc(g.name)}</div>${g.items.map(topicRow).join("")}`).join("")}
     </div>
     <p class="small"><a href="${esc(c.labUrl)}">${L("實驗作業說明（題卡、報告模板、影片規範）", "Lab assignment guide (topic cards, report template, video rules; in Chinese)")}</a></p>
   </section>`;
 }
+
+// ---------- 繳交 ----------
+const mb = (n) => (n / 1048576).toFixed(1);
+const size = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${mb(n)} MB`);
+
+function submitCard(c) {
+  const sb = c.submit;
+  const due = L(`繳交期限 ${fmt(sb.deadline)}。`, `Due ${fmt(sb.deadline)}.`);
+  if (sb.window === "notyet") return `<p class="muted small">${due}${L(`繳交功能 ${fmt(sb.openAt)} 開放，也可以照說明頁用 Email 繳交。`, ` Online submission opens ${fmt(sb.openAt)}; you can also submit by email as described in the lab assignment guide.`)}</p>`;
+  if (!c.mine && !sb.mine) return `<p class="muted small">${due}${L("登記題目之後才能繳交。", " Register a topic before submitting.")}</p>`;
+  const m = sb.mine ?? {};
+  const open = sb.window === "open" && sb.enabled;
+  const yes = (ok) => `<span class="mk ${ok ? "y" : "n"}">${ok ? "✓" : "✗"}</span>`;
+  const link = (u) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(u)}</a>` : `<span class="muted">${L("未填", "not provided")}</span>`);
+  const status = `<ul class="sub-status">
+      <li>${yes(m.hasFile)}<span>${L("壓縮檔：", "Zip file: ")}${m.hasFile
+        ? `<b>${esc(m.filename)}</b> <span class="muted small">${size(m.size)} · ${fmt(m.uploaded_at)}${m.uploads > 1 ? L(`（第 ${m.uploads} 次上傳，只保留這一份）`, ` (upload #${m.uploads}; only this one is kept)`) : ""}</span>
+           <a class="small" href="/api/class/lab/file?course=${esc(c.slug)}">${L("下載確認", "Download to check")}</a>`
+        : `<span class="muted">${L("尚未上傳", "not uploaded")}</span>`}</span></li>
+      <li>${yes(m.video_exp)}<span>${L("實驗影片：", "Experiment video: ")}${link(m.video_exp)}</span></li>
+      <li>${yes(m.video_self)}<span>${L("自述影片：", "Self-explanation video: ")}${link(m.video_self)}</span></li>
+    </ul>`;
+  const done = m.hasFile && m.video_exp && m.video_self;
+  if (!open) {
+    const why = sb.window === "closed" ? L("已截止，不能再上傳或修改。", "The deadline has passed; no more uploads or edits.")
+      : L("繳交功能暫時無法使用，請稍後再試，或照說明頁用 Email 繳交。", "Online submission is temporarily unavailable. Try again later, or submit by email as described in the guide.");
+    return `<div class="card"><h3 style="margin-top:0">${L("繳交", "Submission")}</h3><p class="muted small" style="margin:0">${due}${why}</p>${status}</div>`;
+  }
+  return `<div class="card${done ? "" : " mine"}">
+    <h3 style="margin-top:0">${L("繳交", "Submission")}</h3>
+    <div class="note${done ? " ok" : ""}" style="margin-top:0">${done ? L(`三項都已繳交。截止（${fmt(sb.deadline)}）前仍可重新上傳或修改連結，以最後一次為準。`, `All three items are in. You can re-upload or edit the links until the deadline (${fmt(sb.deadline)}); the last version counts.`)
+      : L(`期限 ${fmt(sb.deadline)}，三項都要交，缺任何一項不予評分。`, `Due ${fmt(sb.deadline)}. All three items are required; a submission missing any of them is not graded.`)}</div>
+    ${status}
+    <form class="sub-form" data-submit="${esc(c.slug)}">
+      <label>${L(`壓縮檔（只收一個 .zip，上限 ${sb.maxMb} MB）`, `Zip file (a single .zip, up to ${sb.maxMb} MB)`)}
+        <input type="file" name="file" accept=".zip,application/zip"></label>
+      <label>${L("實驗影片連結", "Experiment video link")}<input type="url" name="videoExp" placeholder="https://" value="${esc(m.video_exp ?? "")}"></label>
+      <label>${L("自述影片連結", "Self-explanation video link")}<input type="url" name="videoSelf" placeholder="https://" value="${esc(m.video_self ?? "")}"></label>
+      <div class="row"><button class="btn" type="submit">${L("上傳", "Upload")}</button>
+        <button class="btn outline" type="button" data-links="${esc(c.slug)}">${L("只儲存影片連結", "Save links only")}</button></div>
+      <div class="bar hidden"><i></i></div>
+    </form>
+    <ul class="muted small" style="margin:12px 0 0;padding-left:18px">
+      ${L(`<li>把整個報告資料夾（.tex、編譯出的 PDF、數據 CSV、Tracker 檔、照片）壓縮成一個 <b>學號_題號.zip</b>，例如 ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip。</li>
+      <li>影片不要放進壓縮檔：上傳到 YouTube（不公開）或 Google 雲端硬碟，權限設成「知道連結的人都能觀看」，再把連結貼在上面。</li>
+      <li>超過 ${sb.maxMb} MB 多半是手機照片太大，先把照片縮小再壓縮。</li>
+      <li>截止前可以重新上傳，系統只保留最後一份；截止後就不能再上傳或改連結。</li>`,
+      `<li>Compress the whole report folder (.tex files, the compiled PDF, data CSV, Tracker files, photos) into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip.</li>
+      <li>Do not put videos in the zip: upload them to YouTube (unlisted) or Google Drive, set sharing to "anyone with the link can view", and paste the links above.</li>
+      <li>Files over ${sb.maxMb} MB are usually caused by full-size phone photos; shrink the photos before compressing.</li>
+      <li>You can re-upload until the deadline; only the last upload is kept. After the deadline, uploads and link edits are closed.</li>`)}
+    </ul>
+  </div>`;
+}
+
+// 用 XHR 才看得到上傳進度
+function upload(form) {
+  const course = state.courses.find((c) => c.slug === form.dataset.submit);
+  const file = form.file.files[0];
+  if (!file) return saveLinks(form);
+  if (!/\.zip$/i.test(file.name)) return toast(L("只收 .zip 壓縮檔（不收 .rar、.7z）。", "Only .zip files are accepted (not .rar or .7z)."), true);
+  const max = course.submit.maxMb * 1048576;
+  if (file.size > max) return toast(L(`檔案 ${mb(file.size)} MB，超過 ${course.submit.maxMb} MB。請先把照片縮小再壓縮；影片不要放進壓縮檔，貼連結即可。`, `The file is ${mb(file.size)} MB, over the ${course.submit.maxMb} MB limit. Shrink the photos before compressing; do not put videos in the zip.`), true);
+  if (course.submit.mine?.hasFile && !confirm(L(`要用 ${file.name} 取代已上傳的 ${course.submit.mine.filename} 嗎？舊的那份會被覆蓋。`, `Replace ${course.submit.mine.filename} with ${file.name}? The earlier upload will be overwritten.`))) return;
+  const fd = new FormData();
+  fd.append("course", course.slug);
+  fd.append("file", file);
+  fd.append("videoExp", form.videoExp.value.trim());
+  fd.append("videoSelf", form.videoSelf.value.trim());
+  const bar = form.querySelector(".bar"), fill = bar.querySelector("i");
+  const btns = form.querySelectorAll("button");
+  btns.forEach((b) => (b.disabled = true));
+  bar.classList.remove("hidden");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/class/lab/submit");
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) fill.style.width = `${Math.round((100 * e.loaded) / e.total)}%`; };
+  xhr.onload = () => {
+    let d = {};
+    try { d = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 200) toast(L("已上傳", "Uploaded"));
+    else toast(trMsg(d.message) || L("上傳失敗，請再試一次。", "Upload failed. Please try again."), true);
+    load();
+  };
+  xhr.onerror = () => { toast(L("網路中斷，上傳失敗，請再試一次。", "Network error; the upload failed. Please try again."), true); btns.forEach((b) => (b.disabled = false)); bar.classList.add("hidden"); };
+  xhr.send(fd);
+}
+
+async function saveLinks(form) {
+  try {
+    await api("/lab/links", { course: form.dataset.submit, videoExp: form.videoExp.value.trim(), videoSelf: form.videoSelf.value.trim() });
+    toast(L("影片連結已儲存", "Links saved"));
+  } catch (e) { toast(e.message, true); }
+  load();
+}
+
+document.addEventListener("submit", (ev) => {
+  const form = ev.target.closest("[data-submit]");
+  if (!form) return;
+  ev.preventDefault();
+  upload(form);
+});
 
 let state = null;
 
@@ -254,6 +355,8 @@ document.addEventListener("click", async (ev) => {
     add.disabled = true;
     return savePrefs(course, [...course.prefs, add.dataset.addpref]);
   }
+  const links = ev.target.closest("[data-links]");
+  if (links) return saveLinks(links.closest("form"));
   const pick = ev.target.closest("[data-pick]");
   const cancel = ev.target.closest("[data-cancel]");
   if (pick) {
