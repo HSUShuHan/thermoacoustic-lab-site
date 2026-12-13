@@ -164,7 +164,7 @@ xelatex 補救報告main</code></pre>
 <rect x="575" y="232" width="165" height="50" rx="6"/></g>
 <g fill="#374151">
 <text x="105" y="174" font-weight="600">TaipeiTechProject.cls</text><text x="105" y="194" font-size="12" fill="#6b7280">字體、行距、版面、封面</text>
-<text x="290" y="174" font-weight="600">宏包巨集mypreamble.tex</text><text x="290" y="194" font-size="12" fill="#6b7280">套件、自訂指令（可加）</text>
+<text x="290" y="174" font-weight="600">宏包巨集mypreamble.tex</text><text x="290" y="194" font-size="12" fill="#6b7280">較長的套件設定、自訂指令</text>
 <text x="475" y="174" font-weight="600">基本資料info.tex</text><text x="475" y="194" font-size="12" fill="#6b7280">封面資料</text>
 <text x="657" y="174" font-weight="600">內容report.tex</text><text x="657" y="194" font-size="12" fill="#6b7280">摘要、七節、參考文獻</text>
 <text x="657" y="254" font-weight="600">figures/</text><text x="657" y="272" font-size="12" fill="#6b7280">你的圖片</text>
@@ -175,17 +175,17 @@ xelatex 補救報告main</code></pre>
 <text x="690" y="116" font-size="12" fill="#1e3a5f">你要編輯的</text>
 </g>
 </svg>
-<figcaption>主檔在導言區載入格式與封面資料，在正文載入報告內容。灰框的 .cls 是格式設定，不可以改；藍框是你可以編輯的，其中 mypreamble 只在最後面加自己需要的套件。</figcaption>
+<figcaption>主檔在導言區載入格式與封面資料，在正文載入報告內容。灰框的 .cls 是格式設定，不可以改；藍框是你可以編輯的，其中 mypreamble 放比較長的套件設定與自訂指令。</figcaption>
 </figure>
   <h3>各檔案的分工</h3>
   <div class="tablewrap">
   <table>
     <tr><th>檔案</th><th>做什麼</th><th>要不要改</th></tr>
-    <tr><td><code>補救報告main.tex</code></td><td>主檔，把其他檔案組起來。編譯的是這個檔案。</td><td>只改 <code>showGuide</code> 一行：交件前改成 false（關掉黃色指引框）</td></tr>
+    <tr><td><code>補救報告main.tex</code></td><td>主檔，把其他檔案組起來。編譯的是這個檔案。</td><td>交件前把 <code>showGuide</code> 改成 false（關掉黃色指引框）；需要的套件可以加在導言區</td></tr>
     <tr><td><code>基本資料info.tex</code></td><td>封面資料</td><td>要改</td></tr>
     <tr><td><code>內容report.tex</code></td><td>摘要、七節、參考文獻、附錄。報告內容全部寫在這裡。</td><td>要改</td></tr>
     <tr><td><code>figures/</code></td><td>放圖片的資料夾，自己建立</td><td>自己放圖</td></tr>
-    <tr><td><code>宏包巨集mypreamble.tex</code></td><td>載入套件、定義自訂指令（黃色指引框等）</td><td>需要其他套件時，加在最後面；原有的內容不要動</td></tr>
+    <tr><td><code>宏包巨集mypreamble.tex</code></td><td>放比較長的套件設定與自訂指令（黃色指引框等），讓主檔保持簡潔</td><td>自己的設定比較長時，加在最後面；原有的內容不要動</td></tr>
     <tr><td><code>TaipeiTechProject.cls</code>、<code>校徽圖片檔Logo/</code></td><td>格式設定：字體、字級、行距、版面、封面</td><td><strong>不可以改</strong>，改了就是格式不符、不予評分</td></tr>
   </table>
   </div>
@@ -193,17 +193,18 @@ xelatex 補救報告main</code></pre>
   <h3>導言區與正文</h3>
   <p>每份 LaTeX 文件都分成兩部分：從 <code>\documentclass</code> 到 <code>\begin{document}</code> 之間叫<strong>導言區</strong>（preamble），只放設定，例如用哪個格式、載入哪些套件、定義自己的指令，這些都不會印出來；<code>\begin{document}</code> 到 <code>\end{document}</code> 之間是<strong>正文</strong>，寫在這裡的才會出現在 PDF 上。下面是主檔的內容（略去註解與少數設定）：</p>
   <pre><code>\documentclass{TaipeiTechProject}  % 導言區從這行開始：用學校報告的格式（.cls）
-\input{宏包巨集mypreamble}  % 載入套件與自訂指令；自己的套件也加在這個檔
+\input{宏包巨集mypreamble}  % 載入套件與自訂指令（比較長的設定放在這個檔）
 \input{基本資料info.tex}  % 封面資料
 \setboolean{showGuide}{true}  % 黃色指引框的開關，交件前改成 false
 \setboolean{showCengel}{true}  % 其他開關維持原樣
 \setboolean{showRubric}{false}
 \usepackage{float}  % 圖表 [H] 固定在原處
+% 需要其他套件，加在這裡（\begin{document} 之前）
 \begin{document}  % 導言區到這裡結束，下面才會印出來
 \maketitle  % 封面
 \input{內容report.tex}  % 報告內容
 \end{document}</code></pre>
-  <p>這份模板把導言區的設定都放進 <code>.cls</code> 與 <code>宏包巨集mypreamble.tex</code>，所以主檔很短。<code>.cls</code> 決定字體、行距、版面與封面，<strong>不可以改</strong>，初審程式會比對；<code>宏包巨集mypreamble.tex</code> 是放套件與自訂指令的地方，需要的話可以在最後面加。</p>
+  <p>這份模板把導言區的設定都放進 <code>.cls</code> 與 <code>宏包巨集mypreamble.tex</code>，所以主檔很短。<code>.cls</code> 決定字體、行距、版面與封面，<strong>不可以改</strong>，初審程式會比對；<code>宏包巨集mypreamble.tex</code> 是放比較長的套件設定與自訂指令的地方，讓主檔保持簡潔。</p>
 
   <h3>模板已經載入的套件</h3>
   <p>寫報告需要的功能都已經載入，直接用指令就好：</p>
@@ -213,13 +214,13 @@ xelatex 補救報告main</code></pre>
     <tr><td>插圖、子圖</td><td><code>graphicx、subcaption</code></td><td>\includegraphics、subfigure 環境</td></tr><tr><td>數學式</td><td><code>amsmath、amssymb、mathtools、bm</code></td><td>equation、align、\text、\bm</td></tr><tr><td>單位</td><td><code>siunitx</code></td><td>\qty{9.79}{m/s^2}（也可以照第 5 節直接寫）</td></tr><tr><td>表格</td><td><code>booktabs、multirow、tabularx、longtable</code></td><td>\toprule、\multirow、跨頁長表</td></tr><tr><td>圖表位置</td><td><code>float</code></td><td>[H] 固定在寫的位置</td></tr><tr><td>畫示意圖</td><td><code>tikz</code></td><td>範例報告的示意圖就是 TikZ 畫的</td></tr><tr><td>程式碼</td><td><code>listings</code></td><td>附錄放分析程式</td></tr><tr><td>顏色、交互參照</td><td><code>xcolor、hyperref、cleveref</code></td><td>\ref、\cite 在 PDF 裡可以點</td></tr>
   </table>
   </div>
-  <p>需要表中沒有的功能，就自己加套件：加在 <code>宏包巨集mypreamble.tex</code> 的最後面，模板已經在那裡留了註解。例如要用 pgfplots 直接畫數據圖：</p>
-  <pre><code>% ===================================================================
-% 自己需要的套件與指令加在這裡（例如畫數據圖的 pgfplots）：  ← 模板留的註解
-% …
-% ===================================================================
+  <p>需要表中沒有的功能，就自己加套件：少量的直接加在主檔 <code>補救報告main.tex</code> 的 <code>\begin{document}</code> 之前，模板在那裡留了一行註解；設定或自訂指令比較長的（例如一大段 <code>\tikzset</code>、好幾個 <code>\newcommand</code>），放進 <code>宏包巨集mypreamble.tex</code> 最後面。例如要用 pgfplots 直接畫數據圖：</p>
+  <pre><code>\usepackage{needspace}   % 模板原有的
+% 需要其他套件，加在這裡 …            ← 模板留的註解
 \usepackage{pgfplots}    % 自己加的套件
-\pgfplotsset{compat=1.17}</code></pre>
+\pgfplotsset{compat=1.17}
+…
+\begin{document}</code></pre>
   <p>不可以加改字體、字級、行距、版面的套件或指令，例如 <code>geometry</code>、<code>setspace</code>、<code>\linespread</code>，初審會抓出來，算格式不符。</p>
 
   <h3>內容檔的骨架</h3>
@@ -342,7 +343,7 @@ LaTeX 會自動排成一整段。
   <div class="tablewrap">
   <table>
     <tr><th style="width:34%">錯誤訊息</th><th>原因</th><th>怎麼改</th></tr>
-    <tr><td><code>! Missing $ inserted.</code></td><td>內文裡出現底線 _ 或上標 ^，或是數學符號沒有放在 $ $ 裡。</td><td>變數寫成 $v_\text{max}$；真的要印出底線就寫 \_。</td></tr><tr><td><code>! Undefined control sequence.</code></td><td>指令拼錯，例如 \txtbf；或用了模板沒有載入的套件的指令。</td><td>看錯誤訊息最後顯示的指令，對照拼字。需要模板沒有的套件，就加在 宏包巨集mypreamble.tex 最後面（見第 4 節）。</td></tr><tr><td><code>! Unable to load picture or PDF file &#x27;figures/setup.jpg&#x27;.</code></td><td>找不到圖檔：資料夾或檔名打錯、副檔名大小寫不同（.JPG 和 .jpg 不一樣）、圖片沒有放進 figures 資料夾。</td><td>對照實際的檔名，一個字一個字改成一樣。檔名建議只用英文、數字和底線。</td></tr><tr><td><code>! Misplaced alignment tab character &amp;.</code></td><td>表格以外的地方出現 &amp;。</td><td>內文要寫 \&amp;。</td></tr><tr><td><code>! File ended while scanning use of \textbf.</code></td><td>大括號沒有成對，少了右括號 }。這種錯誤顯示的行號常常不準，會指到檔案結尾。</td><td>從最近改過的地方往回找，看 { } 有沒有成對。</td></tr><tr><td><code>! LaTeX Error: \begin{equation} on input line 11 ended by \end{equaton}.</code></td><td>\begin{…} 和 \end{…} 的名稱不一樣（這裡是 end 拼錯）。</td><td>把 \end{…} 改成和 \begin{…} 一樣。</td></tr><tr><td><code>! Package fontspec Error: The font &quot;BiauKai&quot; cannot be found.</code></td><td>Mac 沒有下載標楷體。</td><td>照第 2 節到「字體簿」下載標楷體-繁，再編譯。</td></tr><tr><td><code>PDF 裡出現 ??</code></td><td>交互參照還沒更新，或 \ref 與 \label 的名稱不一樣。</td><td>再編譯一次；還是 ?? 就檢查兩邊名稱的拼字。</td></tr>
+    <tr><td><code>! Missing $ inserted.</code></td><td>內文裡出現底線 _ 或上標 ^，或是數學符號沒有放在 $ $ 裡。</td><td>變數寫成 $v_\text{max}$；真的要印出底線就寫 \_。</td></tr><tr><td><code>! Undefined control sequence.</code></td><td>指令拼錯，例如 \txtbf；或用了模板沒有載入的套件的指令。</td><td>看錯誤訊息最後顯示的指令，對照拼字。需要模板沒有的套件，就加在主檔的導言區（見第 4 節）。</td></tr><tr><td><code>! Unable to load picture or PDF file &#x27;figures/setup.jpg&#x27;.</code></td><td>找不到圖檔：資料夾或檔名打錯、副檔名大小寫不同（.JPG 和 .jpg 不一樣）、圖片沒有放進 figures 資料夾。</td><td>對照實際的檔名，一個字一個字改成一樣。檔名建議只用英文、數字和底線。</td></tr><tr><td><code>! Misplaced alignment tab character &amp;.</code></td><td>表格以外的地方出現 &amp;。</td><td>內文要寫 \&amp;。</td></tr><tr><td><code>! File ended while scanning use of \textbf.</code></td><td>大括號沒有成對，少了右括號 }。這種錯誤顯示的行號常常不準，會指到檔案結尾。</td><td>從最近改過的地方往回找，看 { } 有沒有成對。</td></tr><tr><td><code>! LaTeX Error: \begin{equation} on input line 11 ended by \end{equaton}.</code></td><td>\begin{…} 和 \end{…} 的名稱不一樣（這裡是 end 拼錯）。</td><td>把 \end{…} 改成和 \begin{…} 一樣。</td></tr><tr><td><code>! Package fontspec Error: The font &quot;BiauKai&quot; cannot be found.</code></td><td>Mac 沒有下載標楷體。</td><td>照第 2 節到「字體簿」下載標楷體-繁，再編譯。</td></tr><tr><td><code>PDF 裡出現 ??</code></td><td>交互參照還沒更新，或 \ref 與 \label 的名稱不一樣。</td><td>再編譯一次；還是 ?? 就檢查兩邊名稱的拼字。</td></tr>
   </table>
   </div>
   <p>找不出錯在哪裡時，用「二分法」：把最近改的那一段每行前面加上 <code>%</code> 暫時變成註解（TeXstudio 選取後按 <kbd>Ctrl</kbd>+<kbd>T</kbd>，Mac 是 <kbd>⌘</kbd>+<kbd>T</kbd>；取消是 <kbd>U</kbd>），編譯成功就代表錯在那一段，再一半一半縮小範圍。</p>
@@ -354,7 +355,7 @@ LaTeX 會自動排成一整段。
   <ol class="steps">
     <li>從第一個 <code>!</code> 開始，到 <code>l.行號</code> 那一行為止的錯誤訊息。</li>
     <li>出錯那一行前後幾行的原始碼。</li>
-    <li>說明你用的是 XeLaTeX 和老師的報告模板，<strong>不能改 .cls</strong>，要加套件就加在 mypreamble 的最後面。</li>
+    <li>說明你用的是 XeLaTeX 和老師的報告模板，<strong>不能改 .cls</strong>，要加套件就加在主檔導言區，比較長的設定放 mypreamble 最後面。</li>
   </ol>
   <p>請 AI 說明<strong>為什麼</strong>錯，而不是只給改好的程式碼，下次你就會自己改。AI 的使用（排錯、潤飾、畫圖）都要在報告 §7 的揭露表據實填寫；數據、影片與內容必須是你自己的。</p>
 </section>
