@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaTeX 入門｜實驗作業</title>
+<style>
+:root {
+  --brand-50: #f1f5f9; --brand-300: #94a3b8; --brand-800: #1e3a5f; --brand-900: #172b47;
+  --accent-600: #dc2626;
+  --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-300: #d1d5db;
+  --gray-500: #6b7280; --gray-700: #374151;
+  --font-sans: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Menlo', 'Consolas', monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--gray-50); color: var(--gray-700); font-family: var(--font-sans); font-size: 17px; line-height: 1.75; }
+header { background: var(--brand-800); color: #fff; }
+header .inner, main { max-width: 900px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+header .inner { padding-top: 36px; padding-bottom: 30px; }
+header .kicker { font-size: 0.85rem; letter-spacing: 0.12em; color: var(--brand-300); margin: 0 0 6px; }
+header h1 { margin: 0; font-size: 2rem; line-height: 1.3; }
+header p.lead { margin: 10px 0 0; color: var(--brand-50); max-width: 38em; }
+main { padding-top: 28px; padding-bottom: 72px; }
+main a { color: var(--brand-800); }
+nav.toc { background: #fff; border: 1px solid var(--gray-200); border-radius: 8px; padding: 16px 20px; }
+nav.toc h2 { margin: 0 0 8px; font-size: 0.85rem; letter-spacing: 0.12em; color: var(--gray-500); border: 0; padding: 0; }
+nav.toc ol { margin: 0; padding-left: 1.4em; columns: 2; column-gap: 32px; }
+nav.toc a { color: var(--brand-800); text-decoration: none; }
+nav.toc a:hover { text-decoration: underline; }
+section { margin-top: 44px; }
+h2 { color: var(--brand-900); font-size: 1.4rem; line-height: 1.35; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--brand-800); }
+h2 .num { color: var(--accent-600); font-family: var(--font-mono); margin-right: 10px; }
+h3 { color: var(--brand-900); font-size: 1.08rem; margin: 22px 0 6px; }
+p { margin: 10px 0; }
+ol.steps, ul { padding-left: 1.5em; margin: 10px 0; }
+ol.steps li, ul li { margin: 6px 0; }
+pre { background: var(--brand-900); color: #fff; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 0.86rem; margin: 8px 0 0; }
+pre code { font-family: var(--font-mono); }
+kbd { font-family: var(--font-mono); font-size: 0.86em; background: #fff; border: 1px solid var(--gray-300); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.ui { font-weight: 700; color: var(--brand-900); white-space: nowrap; }
+.callout { border-left: 4px solid var(--brand-800); background: var(--brand-50); padding: 12px 16px; border-radius: 0 6px 6px 0; margin: 16px 0; }
+.callout.warn { border-left-color: var(--accent-600); background: #fef2f2; }
+.callout strong { color: var(--brand-900); }
+figure { margin: 18px 0; }
+figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--gray-300); border-radius: 6px; background: #fff; }
+figure.narrow img { max-width: min(100%, 520px); }
+figcaption { font-size: 0.9rem; color: var(--gray-500); margin-top: 6px; }
+table { border-collapse: collapse; width: 100%; background: #fff; font-size: 0.95rem; }
+.tablewrap { overflow-x: auto; margin: 14px 0; }
+th, td { border: 1px solid var(--gray-200); padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: var(--gray-100); color: var(--brand-900); white-space: nowrap; }
+td.n { font-family: var(--font-mono); color: var(--accent-600); font-weight: 700; text-align: center; width: 3em; }
+footer { max-width: 900px; margin: 0 auto; padding: 0 20px 48px; color: var(--gray-500); font-size: 0.88rem; }
+@media (max-width: 640px) { nav.toc ol { columns: 1; } header h1 { font-size: 1.6rem; } body { font-size: 16px; } }
+@media print { header { background: #fff; color: #000; } header .kicker, header p.lead { color: #333; } nav.toc { display: none; } section { break-inside: avoid-page; } }
+
+td.mono, .mono { font-family: var(--font-mono); white-space: nowrap; }
+td code { font-size: 0.82rem; word-break: break-word; white-space: normal; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 14px 0; }
+.two > div { background: #fff; border: 1px solid var(--gray-200); border-radius: 8px; padding: 12px 16px; min-width: 0; }
+.two h3 { margin-top: 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <p class="kicker">動力學・熱力學 115-1 · 實驗作業</p>
+    <h1>LaTeX 入門</h1>
+    <p class="lead">沒用過 LaTeX 也能用報告模板寫完報告：安裝、第一次編譯、寫報告會用到的語法，以及看懂錯誤訊息。只教這份模板用得到的部分。</p>
+  </div>
+</header>
+<main>
+
+<nav class="toc" aria-label="目錄">
+  <h2>目錄</h2>
+  <ol>
+    <li><a href="#what">LaTeX 是什麼</a></li>
+    <li><a href="#install">安裝</a></li>
+    <li><a href="#first">第一次編譯</a></li>
+    <li><a href="#files">模板裡的檔案</a></li>
+    <li><a href="#syntax">寫報告會用到的語法</a></li>
+    <li><a href="#errors">看懂錯誤訊息</a></li>
+    <li><a href="#ai">用 AI 協助排錯</a></li>
+    <li><a href="#final">交件前</a></li>
+  </ol>
+</nav>
+
+<section id="what">
+  <h2><span class="num">1</span>LaTeX 是什麼</h2>
+  <p>LaTeX 的原始檔是純文字（副檔名 .tex），內容和排版指令寫在一起，再「編譯」成 PDF。字體、行距、標題、圖表編號都由模板處理，你只要專心寫內容。</p>
+  <p>報告模板已經排好封面、七節、參考文獻與附錄，每節開頭的黃色「寫作指引」框說明要寫什麼。你要做的就是把【這裡改寫成：…】的佔位文字換成自己的內容。</p>
+  <div class="callout">
+    <strong>最重要的習慣：改一小段就編譯一次。</strong>一次改很多再編譯，出錯時很難找是哪裡錯。改完一段、編譯成功，再改下一段。
+  </div>
+</section>
+
+<section id="install">
+  <h2><span class="num">2</span>安裝</h2>
+  <p>需要兩樣東西：<strong>TeX 系統</strong>（負責編譯）和<strong>編輯器</strong>（寫字、按編譯）。都免費。</p>
+  <div class="two">
+    <div>
+      <h3>Windows</h3>
+      <ol class="steps">
+        <li>到 <a href="https://tug.org/texlive/">tug.org/texlive</a> 下載 <code>install-tl-windows.exe</code>，執行後按「安裝」。</li>
+        <li>完整安裝約 5 GB，要一到兩個小時，請在網路穩定的地方<strong>提早裝</strong>。</li>
+        <li>標楷體是 Windows 內建的，不用另外裝字型。</li>
+      </ol>
+    </div>
+    <div>
+      <h3>macOS</h3>
+      <ol class="steps">
+        <li>到 <a href="https://tug.org/mactex/">tug.org/mactex</a> 下載 <code>MacTeX.pkg</code>（約 5 GB）並安裝。</li>
+        <li>打開「字體簿」App，搜尋「標楷體」，在「標楷體-繁」上按<span class="ui">下載</span>。模板的中文字體就是它，沒下載會編譯失敗。</li>
+      </ol>
+    </div>
+  </div>
+  <h3>編輯器：TeXstudio</h3>
+  <ol class="steps">
+    <li>到 <a href="https://www.texstudio.org/">texstudio.org</a> 下載安裝（Windows、macOS 都有）。</li>
+    <li>打開「選項」→「設定 TeXstudio」→「建置」，把<span class="ui">預設編譯器</span>改成 <strong>XeLaTeX</strong>。模板只能用 XeLaTeX 編譯，用預設的 pdfLaTeX 會出現一大堆錯誤。</li>
+  </ol>
+  <p>已經習慣 VS Code 的同學，可以裝 LaTeX Workshop 擴充套件，編譯方式（recipe）選 XeLaTeX。</p>
+</section>
+
+<section id="first">
+  <h2><span class="num">3</span>第一次編譯</h2>
+  <ol class="steps">
+    <li>從課程網頁下載報告模板，<strong>解壓縮</strong>到自己的資料夾。不要直接在壓縮檔裡打開。</li>
+    <li>用 TeXstudio 打開 <code>補救報告main.tex</code>，按 <kbd>F5</kbd>（建置並檢視）。右邊出現 PDF 封面就成功了。</li>
+    <li>再按一次 <kbd>F5</kbd>。<strong>每次都要編譯兩次</strong>，封面校徽的位置、圖表編號與目錄才會正確。</li>
+    <li>打開 <code>基本資料info.tex</code>，填上課程、題號題名、班級學號姓名，編譯後確認封面。</li>
+  </ol>
+  <p>不用編輯器也可以，在終端機（Windows 是「命令提示字元」）進入模板資料夾執行：</p>
+  <pre><code>cd 補救報告模板
+xelatex 補救報告main
+xelatex 補救報告main</code></pre>
+  <div class="callout">
+    <strong>編譯的永遠是主檔。</strong>模板的 <code>內容report.tex</code> 與 <code>基本資料info.tex</code> 第一行已經指定主檔，在 TeXstudio 裡編輯它們時按 F5 也會編譯 <code>補救報告main.tex</code>。若出現錯誤或沒反應，先切回主檔再編譯。
+  </div>
+</section>
+
+<section id="files">
+  <h2><span class="num">4</span>模板裡的檔案</h2>
+  <div class="tablewrap">
+  <table>
+    <tr><th>檔案</th><th>做什麼</th><th>要不要改</th></tr>
+    <tr><td><code>補救報告main.tex</code></td><td>主檔，把其他檔案組起來。編譯的是這個檔案。</td><td>只改 <code>showGuide</code> 一行（交件前改成 false）</td></tr>
+    <tr><td><code>基本資料info.tex</code></td><td>封面資料</td><td>要改</td></tr>
+    <tr><td><code>內容report.tex</code></td><td>摘要、七節、參考文獻、附錄。報告內容全部寫在這裡。</td><td>要改</td></tr>
+    <tr><td><code>figures/</code></td><td>放圖片的資料夾，自己建立</td><td>自己放圖</td></tr>
+    <tr><td><code>TaipeiTechProject.cls</code>、<code>宏包巨集mypreamble.tex</code>、<code>校徽圖片檔Logo/</code></td><td>格式設定：字體、字級、行距、版面、封面</td><td><strong>不可以改</strong>，改了就是格式不符、不予評分</td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="syntax">
+  <h2><span class="num">5</span>寫報告會用到的語法</h2>
+  <p>下面的例子都可以直接複製到 <code>內容report.tex</code> 裡改。範例報告的原始檔也是很好的參考，看到想要的效果就去找它的寫法。</p>
+
+  <h3>段落與粗體</h3>
+  <pre><code>這是第一段。同一段裡換行不會換段，
+LaTeX 會自動排成一整段。
+
+空一行就是新的一段。\textbf{這幾個字是粗體}。</code></pre>
+
+  <h3>數學式</h3>
+  <p>句子裡的數學用 <code>$ … $</code> 包起來；要編號、單獨一行的式子用 <code>equation</code>。下標裡的文字一律用英文，並包在 <code>\text{}</code> 裡。</p>
+  <pre><code>擺長為 $L = 0.308$~m，週期的理論值為
+\begin{equation}
+  T = 2\pi\sqrt{\frac{L}{g}}
+  \label{eq:period}
+\end{equation}
+由式~(\ref{eq:period}) 可知，週期和擺長的平方根成正比。
+出風口溫度記為 $T_\text{out}$，最大速度記為 $v_\text{max}$。</code></pre>
+
+  <h3>數字與單位</h3>
+  <p>數字和單位之間用 <code>~</code> 連接，排版時就不會被拆到兩行。百分比的 % 要寫成 <code>\%</code>。</p>
+  <pre><code>重力加速度取 9.79~m/s$^2$，量得的質量為 270.80~g。
+誤差約為 $1.2 \times 10^{-3}$~s，相差 3.5\%。</code></pre>
+
+  <h3>插圖</h3>
+  <p>在模板資料夾裡建立 <code>figures</code> 資料夾，把圖片放進去。支援 .jpg、.png、.pdf；手機照片先縮小到寬 2000 像素以內，壓縮檔才不會超過 25 MB。</p>
+  <pre><code>\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/pendulum.jpg}
+    \caption{實驗裝置。手機固定於沙盤正上方。}
+    \label{fig:pendulum}
+\end{figure}
+
+裝置如圖~\ref{fig:pendulum} 所示。</code></pre>
+  <p><code>[H]</code> 讓圖固定在寫的位置；<code>width=0.7\linewidth</code> 是圖寬占版面寬的 70%；<code>\label</code> 取一個名字，內文用 <code>\ref</code> 引用，圖號會自動編。每個 <code>\label</code> 的名字都不能重複，模板裡已經用了 <code>tab:basic</code>、<code>tab:data</code>。</p>
+
+  <h3>表格</h3>
+  <p>每一欄用 <code>&amp;</code> 分開，每一列用 <code>\\</code> 結尾；<code>{ccc}</code> 代表三欄都置中（l 靠左、r 靠右）。</p>
+  <pre><code>\begin{table}[H]
+\centering
+\begin{tabular}{ccc}
+\hline
+次數 &amp; 週期 (s) &amp; 振幅 (cm) \\
+\hline
+1 &amp; 1.112 &amp; 8.2 \\
+2 &amp; 1.108 &amp; 7.9 \\
+\hline
+\end{tabular}
+\caption{兩次量測的週期與振幅。}
+\label{tab:period}
+\end{table}</code></pre>
+
+  <h3>條列</h3>
+  <pre><code>\begin{itemize}
+  \item 沒有編號的項目
+  \item 第二項
+\end{itemize}
+
+\begin{enumerate}
+  \item 有編號的步驟
+  \item 第二步
+\end{enumerate}</code></pre>
+
+  <h3>參考文獻</h3>
+  <p>模板不需要另外的文獻管理工具，直接在 <code>內容report.tex</code> 最後的清單裡加一筆 <code>\bibitem</code>，內文用 <code>\cite</code> 引用。</p>
+  <pre><code>恢復係數的定義見課本~\cite{textbook}。
+
+% 內容report.tex 最後的參考文獻清單，一筆一個 \bibitem
+\bibitem{phyphox} S. Staacks et al., phyphox, https://phyphox.org/ (accessed Dec. 20, 2026).</code></pre>
+
+  <h3>要特別處理的符號</h3>
+  <p>下面這些符號在 LaTeX 裡有特殊用途，內文要印出來時改用右邊的寫法。</p>
+  <div class="tablewrap">
+  <table style="max-width:680px">
+    <tr><th>符號</th><th>內文寫成</th><th>說明</th></tr>
+    <tr><td class="mono">%</td><td class="mono">\%</td><td>% 後面整行會被當成註解，直接消失，不會報錯</td></tr><tr><td class="mono">&amp;</td><td class="mono">\&amp;</td><td>表格裡用來分欄，內文出現會報錯</td></tr><tr><td class="mono">_</td><td class="mono">\_</td><td>數學下標用，內文出現會報錯；變數請放進 $ $</td></tr><tr><td class="mono">#</td><td class="mono">\#</td><td></td></tr><tr><td class="mono">$</td><td class="mono">\$</td><td>數學式的開頭與結尾</td></tr><tr><td class="mono">{ }</td><td class="mono">\{ \}</td><td>指令的參數用大括號包住，要成對</td></tr><tr><td class="mono">~</td><td class="mono">\textasciitilde</td><td>~ 本身是不換行的空格，例如 9.79~m/s</td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="errors">
+  <h2><span class="num">6</span>看懂錯誤訊息</h2>
+  <p>編譯失敗時，TeXstudio 下方的「訊息」面板會列出錯誤，點一下就跳到出錯的那一行。看終端機或 .log 檔時，找<strong>第一個以 ! 開頭的那一行</strong>，下面會有 <code>l.11</code> 這樣的行號，指的是出錯那個檔案（通常是 <code>內容report.tex</code>）的第 11 行。</p>
+  <div class="callout">
+    <strong>只看第一個錯誤。</strong>後面的錯誤常常是第一個錯誤連帶造成的，第一個改好，後面的多半就消失了。終端機停在 <code>?</code> 等你輸入時，輸入 <kbd>x</kbd> 再按 Enter 結束，改好再編譯。
+  </div>
+  <p>下表前七條是故意製造錯誤、實際編譯得到的訊息原文。</p>
+  <div class="tablewrap">
+  <table>
+    <tr><th style="width:34%">錯誤訊息</th><th>原因</th><th>怎麼改</th></tr>
+    <tr><td><code>! Missing $ inserted.</code></td><td>內文裡出現底線 _ 或上標 ^，或是數學符號沒有放在 $ $ 裡。</td><td>變數寫成 $v_\text{max}$；真的要印出底線就寫 \_。</td></tr><tr><td><code>! Undefined control sequence.</code></td><td>指令拼錯，例如 \txtbf；或用了模板沒有載入的套件的指令。</td><td>看錯誤訊息最後顯示的指令，對照拼字。需要新套件時，先問老師能不能加。</td></tr><tr><td><code>! Unable to load picture or PDF file &#x27;figures/setup.jpg&#x27;.</code></td><td>找不到圖檔：資料夾或檔名打錯、副檔名大小寫不同（.JPG 和 .jpg 不一樣）、圖片沒有放進 figures 資料夾。</td><td>對照實際的檔名，一個字一個字改成一樣。檔名建議只用英文、數字和底線。</td></tr><tr><td><code>! Misplaced alignment tab character &amp;.</code></td><td>表格以外的地方出現 &amp;。</td><td>內文要寫 \&amp;。</td></tr><tr><td><code>! File ended while scanning use of \textbf.</code></td><td>大括號沒有成對，少了右括號 }。這種錯誤顯示的行號常常不準，會指到檔案結尾。</td><td>從最近改過的地方往回找，看 { } 有沒有成對。</td></tr><tr><td><code>! LaTeX Error: \begin{equation} on input line 11 ended by \end{equaton}.</code></td><td>\begin{…} 和 \end{…} 的名稱不一樣（這裡是 end 拼錯）。</td><td>把 \end{…} 改成和 \begin{…} 一樣。</td></tr><tr><td><code>! Package fontspec Error: The font &quot;BiauKai&quot; cannot be found.</code></td><td>Mac 沒有下載標楷體。</td><td>照第 2 節到「字體簿」下載標楷體-繁，再編譯。</td></tr><tr><td><code>PDF 裡出現 ??</code></td><td>交互參照還沒更新，或 \ref 與 \label 的名稱不一樣。</td><td>再編譯一次；還是 ?? 就檢查兩邊名稱的拼字。</td></tr>
+  </table>
+  </div>
+  <p>找不出錯在哪裡時，用「二分法」：把最近改的那一段每行前面加上 <code>%</code> 暫時變成註解（TeXstudio 選取後按 <kbd>Ctrl</kbd>+<kbd>T</kbd>，Mac 是 <kbd>⌘</kbd>+<kbd>T</kbd>；取消是 <kbd>U</kbd>），編譯成功就代表錯在那一段，再一半一半縮小範圍。</p>
+</section>
+
+<section id="ai">
+  <h2><span class="num">7</span>用 AI 協助排錯</h2>
+  <p>編譯錯誤要自己排除，AI 是很好的幫手。問的時候提供三樣東西：</p>
+  <ol class="steps">
+    <li>從第一個 <code>!</code> 開始，到 <code>l.行號</code> 那一行為止的錯誤訊息。</li>
+    <li>出錯那一行前後幾行的原始碼。</li>
+    <li>說明你用的是 XeLaTeX 和老師的報告模板，<strong>不能改 .cls 與 mypreamble</strong>，請它只改內容檔。</li>
+  </ol>
+  <p>請 AI 說明<strong>為什麼</strong>錯，而不是只給改好的程式碼，下次你就會自己改。AI 的使用（排錯、潤飾、畫圖）都要在報告 §7 的揭露表據實填寫；數據、影片與內容必須是你自己的。</p>
+</section>
+
+<section id="final">
+  <h2><span class="num">8</span>交件前</h2>
+  <ol class="steps">
+    <li>在 <code>補救報告main.tex</code> 把 <code>\setboolean{showGuide}{true}</code> 改成 <code>false</code>，黃色指引框會全部消失。</li>
+    <li>編譯兩次，從頭到尾看一遍 PDF：沒有 ??、沒有留下【這裡改寫成：…】、封面學號題號正確。</li>
+    <li>本文（不含封面與附錄）至少 10 頁。在模板資料夾執行下面的指令，確認各節字數都夠（最低字數見模板的 README）。</li>
+  </ol>
+  <pre><code>texcount -ch -utf8 -sub=section 內容report.tex</code></pre>
+  <p>最後把整個資料夾壓成 <code>學號_題號.zip</code>，到課堂系統上傳。壓縮檔必備四樣：報告 PDF、完整 LaTeX 原始檔（含圖檔）、原始數據、分析用的程式或試算表，缺一項不予評分。上傳時會先預覽，確認 PDF 是最新版再送出。</p>
+</section>
+
+</main>
+<footer>國立臺北科技大學 機械工程系 · 動力學・熱力學 115-1 · 許書涵</footer>
+</body>
+</html>
