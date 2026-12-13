@@ -228,6 +228,16 @@ async function saveLinks(env, user, body, ctx) {
   return json({ ok: true });
 }
 
+// 送出前預覽：只試開連結、不儲存，讓學生在確認送出前就知道別人打不打得開
+async function probeOnly(env, user, body) {
+  const r = await enrolled(env, body?.course, user.sid);
+  if (!r) return fail(403, "not-enrolled", "你不在這門課的名單中。");
+  let exp, self;
+  try { exp = cleanUrl(body.videoExp); self = cleanUrl(body.videoSelf); } catch (e) { return fail(400, "bad-url", e.message); }
+  const [a, b] = await Promise.all([probeLink(exp), probeLink(self)]);
+  return json({ exp: a, self: b });
+}
+
 async function ownFile(env, user, url) {
   if (!env.CLASS_FILES) return noStorage();
   const course = url.searchParams.get("course") ?? "";
@@ -342,6 +352,7 @@ export async function handleSubmit(request, env, url, user, body, path, ctx) {
   const method = request.method;
   if (user.role === "student") {
     if (path === "/lab/links" && method === "POST") return saveLinks(env, user, body, ctx);
+    if (path === "/lab/probe" && method === "POST") return probeOnly(env, user, body);
     if (path === "/lab/file" && method === "GET") return ownFile(env, user, url);
   }
   if (user.role === "teacher") {

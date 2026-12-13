@@ -194,7 +194,8 @@ function submitCard(c) {
   const status = `<ul class="sub-status">
       <li>${yes(m.hasFile)}<span>${L("壓縮檔：", "Zip file: ")}${m.hasFile
         ? `<b>${esc(m.filename)}</b> <span class="muted small">${size(m.size)} · ${fmt(m.uploaded_at)}${m.uploads > 1 ? L(`（第 ${m.uploads} 次上傳，只保留這一份）`, ` (upload #${m.uploads}; only this one is kept)`) : ""}</span>
-           <a class="small" href="/api/class/lab/file?course=${esc(c.slug)}">${L("下載確認", "Download to check")}</a>`
+           <a class="small" href="#" data-pvmine="${esc(c.slug)}">${L("預覽", "Preview")}</a>
+           <a class="small" href="/api/class/lab/file?course=${esc(c.slug)}">${L("下載", "Download")}</a>`
         : `<span class="muted">${L("尚未上傳", "not uploaded")}</span>`}</span></li>
       <li>${vmark(m.video_exp, m.expCheck)}<span>${L("實驗影片：", "Experiment video: ")}${link(m.video_exp)}${vnote(m.video_exp, m.expCheck)}</span></li>
       <li>${vmark(m.video_self, m.selfCheck)}<span>${L("自述影片：", "Self-explanation video: ")}${link(m.video_self)}${vnote(m.video_self, m.selfCheck)}</span></li>
@@ -215,18 +216,21 @@ function submitCard(c) {
         <input type="file" name="file" accept=".zip,application/zip"></label>
       <label>${L("實驗影片連結", "Experiment video link")}<input type="url" name="videoExp" placeholder="https://" value="${esc(m.video_exp ?? "")}"></label>
       <label>${L("自述影片連結", "Self-explanation video link")}<input type="url" name="videoSelf" placeholder="https://" value="${esc(m.video_self ?? "")}"></label>
-      <div class="row"><button class="btn" type="submit">${L("上傳", "Upload")}</button>
+      <div class="row"><button class="btn" type="submit">${L("預覽並送出", "Preview and submit")}</button>
         <button class="btn outline" type="button" data-links="${esc(c.slug)}">${L("只儲存影片連結", "Save links only")}</button></div>
       <div class="bar hidden"><i></i></div>
     </form>
+    <div class="pv hidden" data-pv="${esc(c.slug)}"></div>
     <ul class="muted small" style="margin:12px 0 0;padding-left:18px">
-      ${L(`<li>把整個報告資料夾（.tex、編譯出的 PDF、數據 CSV、Tracker 檔、照片）壓縮成一個 <b>學號_題號.zip</b>，例如 ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip。</li>
+      ${L(`<li>按下按鈕會先開啟<b>預覽</b>：看得到報告 PDF、壓縮檔裡的檔案與兩支影片，確認無誤再按「確認送出」才會真的上傳。</li>
+      <li>把整個報告資料夾（.tex、編譯出的 PDF、數據 CSV、Tracker 檔、照片）壓縮成一個 <b>學號_題號.zip</b>，例如 ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip。</li>
       <li>影片不要放進壓縮檔：上傳到 YouTube（不公開）或 Google 雲端硬碟，權限設成「知道連結的人都能觀看」，再把連結貼在上面。</li>
       <li>超過 ${sb.maxMb} MB 多半是手機照片太大，先把照片縮小再壓縮。</li>
       <li>截止前可以重新上傳，系統只保留最後一份；截止後就不能再上傳或改連結。</li>
       <li>儲存連結時系統會試開影片，別人打不開會標紅字；建議再自己用瀏覽器的無痕視窗開一次確認。</li>
       <li>壓縮檔與兩支影片連結<b>三項都交齊</b>才算繳交成功，系統會寄信通知到你的學校信箱（t學號@ntut.org.tw）；之後再重傳或改連結，也會再通知一次。還沒交齊只算暫存，不會寄信。</li>`,
-      `<li>Compress the whole report folder (.tex files, the compiled PDF, data CSV, Tracker files, photos) into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip.</li>
+      `<li>Pressing the button first opens a <b>preview</b> of the report PDF, the files in the zip and both videos; nothing is uploaded until you press "Confirm and submit".</li>
+      <li>Compress the whole report folder (.tex files, the compiled PDF, data CSV, Tracker files, photos) into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip.</li>
       <li>Do not put videos in the zip: upload them to YouTube (unlisted) or Google Drive, set sharing to "anyone with the link can view", and paste the links above.</li>
       <li>Files over ${sb.maxMb} MB are usually caused by full-size phone photos; shrink the photos before compressing.</li>
       <li>You can re-upload until the deadline; only the last upload is kept. After the deadline, uploads and link edits are closed.</li>
@@ -240,11 +244,15 @@ function submitCard(c) {
 function upload(form) {
   const course = state.courses.find((c) => c.slug === form.dataset.submit);
   const file = form.file.files[0];
-  if (!file) return saveLinks(form);
+  if (!file) return preview(form, null);
   if (!/\.zip$/i.test(file.name)) return toast(L("只收 .zip 壓縮檔（不收 .rar、.7z）。", "Only .zip files are accepted (not .rar or .7z)."), true);
   const max = course.submit.maxMb * 1048576;
   if (file.size > max) return toast(L(`檔案 ${mb(file.size)} MB，超過 ${course.submit.maxMb} MB。請先把照片縮小再壓縮；影片不要放進壓縮檔，貼連結即可。`, `The file is ${mb(file.size)} MB, over the ${course.submit.maxMb} MB limit. Shrink the photos before compressing; do not put videos in the zip.`), true);
-  if (course.submit.mine?.hasFile && !confirm(L(`要用 ${file.name} 取代已上傳的 ${course.submit.mine.filename} 嗎？舊的那份會被覆蓋。`, `Replace ${course.submit.mine.filename} with ${file.name}? The earlier upload will be overwritten.`))) return;
+  preview(form, file);
+}
+
+function send(form, file) {
+  const course = state.courses.find((c) => c.slug === form.dataset.submit);
   const fd = new FormData();
   fd.append("course", course.slug);
   fd.append("file", file);
@@ -266,6 +274,208 @@ function upload(form) {
   };
   xhr.onerror = () => { toast(L("網路中斷，上傳失敗，請再試一次。", "Network error; the upload failed. Please try again."), true); btns.forEach((b) => (b.disabled = false)); bar.classList.add("hidden"); };
   xhr.send(fd);
+}
+
+// ---------- 送出前預覽（像期刊投稿系統的 proof） ----------
+// zip 在瀏覽器裡讀（不經伺服器）：列出檔案、解出報告 PDF 直接顯示；影片連結請伺服器試開，並嵌入播放器
+const pv = { urls: [], buf: null, files: [] };
+function pvClear() { pv.urls.forEach((u) => URL.revokeObjectURL(u)); pv.urls = []; pv.buf = null; pv.files = []; }
+
+function readZip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  const broken = () => new Error(L("壓縮檔損毀，讀不到檔案清單。請重新壓縮。", "The zip is damaged and its file list cannot be read. Please compress it again."));
+  if (u8.length < 22 || dv.getUint32(0, true) !== 0x04034b50) throw new Error(L("這不是 zip 壓縮檔（或檔案是空的）。請把整個資料夾壓縮成 .zip。", "This is not a zip file (or it is empty). Compress the whole folder into a .zip."));
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw broken();
+  let count = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true);
+  if ((count === 0xffff || p === 0xffffffff) && eocd >= 20 && dv.getUint32(eocd - 20, true) === 0x07064b50) {
+    const z = Number(dv.getBigUint64(eocd - 12, true));
+    count = Number(dv.getBigUint64(z + 32, true)); p = Number(dv.getBigUint64(z + 48, true));
+  }
+  const utf8 = new TextDecoder("utf-8", { fatal: true }), big5 = new TextDecoder("big5");
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) throw broken();
+    const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+    let csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true), off = dv.getUint32(p + 42, true);
+    const n = dv.getUint16(p + 28, true), extra = dv.getUint16(p + 30, true), comment = dv.getUint16(p + 32, true);
+    if (flags & 1) throw new Error(L("壓縮檔設了密碼，老師打不開。請不加密碼重新壓縮。", "The zip is password-protected and cannot be opened. Compress it again without a password."));
+    const raw = u8.subarray(p + 46, p + 46 + n);
+    let name;
+    try { name = utf8.decode(raw); } catch { name = big5.decode(raw); }   // 舊版 Windows 壓縮的中文檔名
+    for (let e = p + 46 + n; e + 4 <= p + 46 + n + extra;) {             // ZIP64 的大小與位置放在 extra field
+      const id = dv.getUint16(e, true), len = dv.getUint16(e + 2, true);
+      if (id === 1) {
+        let q = e + 4;
+        if (usize === 0xffffffff) { usize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (csize === 0xffffffff) { csize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (off === 0xffffffff) off = Number(dv.getBigUint64(q, true));
+      }
+      e += 4 + len;
+    }
+    out.push({ name, method, csize, usize, off });
+    p += 46 + n + extra + comment;
+  }
+  return out.filter((f) => !f.name.endsWith("/") && !/(^|\/)__MACOSX\//.test(f.name) && !/(^|\/)\._/.test(f.name) && !/(^|\/)\.DS_Store$/.test(f.name));
+}
+
+async function unzipEntry(buf, f) {
+  const dv = new DataView(buf);
+  const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+  const data = new Uint8Array(buf, start, f.csize);
+  if (f.method === 0) return data;
+  if (f.method !== 8 || typeof DecompressionStream === "undefined") return null;
+  const out = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+// YouTube 與 Google 雲端硬碟可以嵌入播放器，其他網址只給連結
+function embedOf(u) {
+  try {
+    const x = new URL(u), h = x.hostname.replace(/^(www|m)\./, "");
+    let id = null;
+    if (h === "youtu.be") id = x.pathname.slice(1);
+    else if (h === "youtube.com" || h === "youtube-nocookie.com") id = x.searchParams.get("v") || (x.pathname.match(/^\/(shorts|embed|live)\/([^/?]+)/) || [])[2];
+    if (id && /^[\w-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
+    if (h === "drive.google.com") {
+      const d = (x.pathname.match(/\/file\/d\/([\w-]+)/) || [])[1] || x.searchParams.get("id");
+      if (d) return `https://drive.google.com/file/d/${d}/preview`;
+    }
+  } catch {}
+  return null;
+}
+
+const DATA_EXT = /\.(csv|txt|xlsx?|trk|m|py|mat|json|ipynb|zip)$/i;
+
+// 依檔名猜哪個 PDF 是報告：figures 資料夾裡的是圖，檔名有 main／報告／report 的優先，再來是最大的
+function reportPdfs(files) {
+  const score = (f) => (/(^|\/)figures?\//i.test(f.name) ? -10 : 0) + (/main|報告|report/i.test(f.name.split("/").pop()) ? 5 : 0) - f.name.split("/").length;
+  return files.filter((f) => /\.pdf$/i.test(f.name)).sort((a, b) => score(b) - score(a) || b.usize - a.usize);
+}
+
+async function showPdf(box, f) {
+  const frame = box.querySelector(".pv-pdf"), open = box.querySelector("[data-pvopen]");
+  const bytes = await unzipEntry(pv.buf, f);
+  if (!bytes) { frame.replaceWith(Object.assign(document.createElement("p"), { className: "muted small", textContent: L("這個瀏覽器無法在網頁裡解壓縮 PDF，請改用新版 Chrome、Edge、Safari 或 Firefox，或把壓縮檔下載下來自己打開檢查。", "This browser cannot decompress the PDF in the page. Use a recent Chrome, Edge, Safari or Firefox, or open the zip yourself.") })); return; }
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  pv.urls.push(url);
+  frame.src = url;
+  open.href = url;
+}
+
+// 壓縮檔的部分：buf 為 null 時表示沿用已上傳的那份
+function zipHtml(name, bytes, files, err, keep) {
+  if (keep) return `<h4>${L("壓縮檔", "Zip file")}</h4><p class="small">${L(`沿用已上傳的 <b>${esc(keep)}</b>，這次不會更動。`, `Keeps the uploaded <b>${esc(keep)}</b>; this submission does not change it.`)}</p>`;
+  if (!name) return `<h4>${L("壓縮檔", "Zip file")}</h4><div class="note warn">${L("還沒有選壓縮檔。只送出影片連結的話只算暫存，三項交齊才算繳交成功。", "No zip file selected. Saving only the links is a draft; the submission is complete only when all three items are in.")}</div>`;
+  if (err) return `<h4>${L("壓縮檔", "Zip file")}</h4><div class="note warn">${esc(err)}</div>`;
+  const pdfs = reportPdfs(files);
+  const tex = files.filter((f) => /\.tex$/i.test(f.name)).length, data = files.filter((f) => DATA_EXT.test(f.name)).length;
+  const lack = [!pdfs.length && L("沒有 PDF（請先用 XeLaTeX 編譯報告，連同 PDF 一起壓縮）", "no PDF (compile the report with XeLaTeX and include the PDF)"),
+    !tex && L("沒有 .tex 原始檔", "no .tex source files")].filter(Boolean);
+  return `<h4>${L("壓縮檔", "Zip file")}</h4>
+    <p class="small" style="margin:0">${L(`<b>${esc(name)}</b>（${size(bytes)}），共 ${files.length} 個檔案：PDF ${pdfs.length}、.tex ${tex}、數據檔 ${data}`, `<b>${esc(name)}</b> (${size(bytes)}), ${files.length} files: ${pdfs.length} PDF, ${tex} .tex, ${data} data`)}</p>
+    ${lack.length ? `<div class="note warn">${L("系統不會收：", "This will be rejected: ")}${lack.join(L("；", "; "))}</div>` : ""}
+    ${!data ? `<p class="small" style="color:var(--accent-700)">${L("沒看到數據檔（csv、txt、xlsx、trk…），確認一下數據有沒有放進去。", "No data files (csv, txt, xlsx, trk…) found; check that your data is included.")}</p>` : ""}
+    <details class="small"><summary>${L("檔案清單", "File list")}</summary><ul class="pv-files">${files.map((f) => `<li>${esc(f.name)} <span class="muted">${size(f.usize)}</span></li>`).join("")}</ul></details>
+    ${pdfs.length ? `<h4>${L("報告 PDF", "Report PDF")}</h4>
+      ${pdfs.length > 1 ? `<label class="small">${L("壓縮檔裡有好幾個 PDF，選要看的：", "Several PDFs in the zip; choose one: ")}<select data-pvpdf>${pdfs.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join("")}</select></label>` : `<p class="small muted" style="margin:0">${esc(pdfs[0].name)}</p>`}
+      <iframe class="pv-pdf" title="PDF"></iframe>
+      <p class="small" style="margin:4px 0 0"><a data-pvopen target="_blank" rel="noopener" href="#">${L("在新分頁開啟 PDF", "Open the PDF in a new tab")}</a>${L("（手機上看不到時用這個）", " (use this if it does not show on a phone)")}</p>` : ""}`;
+}
+
+function videoHtml(label, u, ck) {
+  if (!u) return `<h4>${label}</h4><div class="note warn">${L("未填。缺這一項不予評分。", "Not provided. A submission without it is not graded.")}</div>`;
+  const st = !ck ? "" : ck.s === "ok" ? `<span class="mk y">✓</span> ${L("系統試開：別人打得開", "Checked: others can open it")}`
+    : ck.s === "bad" ? `<span class="mk n">!</span> <span style="color:var(--accent-700)">${L(`別人打不開：${esc(ck.note)}`, "Others cannot open it. Set sharing to \"anyone with the link can view\" (YouTube: unlisted or public).")}</span>`
+    : `<span class="muted">${L("系統暫時無法確認，請自己用無痕視窗開開看。", "Could not confirm; try opening it in a private window.")}</span>`;
+  const em = embedOf(u);
+  return `<h4>${label}</h4>
+    <p class="small" style="margin:0">${st}</p>
+    <p class="small" style="margin:2px 0 0"><a href="${esc(u)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(u)}</a></p>
+    ${em ? `<iframe class="pv-video" src="${esc(em)}" title="${esc(label)}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>` : ""}`;
+}
+
+function pvOpen(slug) {
+  const card = document.querySelector(`[data-pv="${slug}"]`);
+  const form = document.querySelector(`[data-submit="${slug}"]`);
+  form?.classList.add("hidden");
+  card.classList.remove("hidden");
+  card.innerHTML = `<p class="muted">${L("正在準備預覽…", "Preparing the preview…")}</p>`;
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  return { card, form };
+}
+
+function pvClose(slug) {
+  pvClear();
+  const card = document.querySelector(`[data-pv="${slug}"]`);
+  card.classList.add("hidden");
+  card.innerHTML = "";
+  document.querySelector(`[data-submit="${slug}"]`)?.classList.remove("hidden");
+}
+
+async function pvFiles(buf) {
+  pv.buf = buf;
+  try { return { files: (pv.files = readZip(buf)) }; } catch (e) { return { err: e.message }; }
+}
+
+async function pvMountPdf(card) {
+  const pdfs = reportPdfs(pv.files);
+  if (!pdfs.length) return;
+  await showPdf(card, pdfs[0]);
+  const sel = card.querySelector("[data-pvpdf]");
+  if (sel) sel.onchange = () => showPdf(card, pdfs[+sel.value]);
+}
+
+// 送出前預覽。file 為 null：只送影片連結（壓縮檔沿用已上傳的，或還沒有）
+async function preview(form, file) {
+  const slug = form.dataset.submit;
+  const course = state.courses.find((c) => c.slug === slug);
+  const mine = course.submit.mine ?? {};
+  const exp = form.videoExp.value.trim(), self = form.videoSelf.value.trim();
+  pvClear();
+  const { card } = pvOpen(slug);
+  const [z, ck] = await Promise.all([
+    file ? file.arrayBuffer().then(pvFiles) : null,
+    api("/lab/probe", { course: slug, videoExp: exp, videoSelf: self }).catch((e) => ({ error: e.message })),
+  ]);
+  if (ck?.error) { pvClose(slug); return toast(ck.error, true); }
+  const bad = file && (z.err || !reportPdfs(pv.files).length || !pv.files.some((f) => /\.tex$/i.test(f.name)));
+  const replace = file && mine.hasFile ? `<p class="small" style="color:var(--accent-700)">${L(`送出後會取代已上傳的 ${esc(mine.filename)}（只保留最後一份）。`, `Submitting replaces the uploaded ${esc(mine.filename)} (only the last upload is kept).`)}</p>` : "";
+  card.innerHTML = `<div class="note" style="margin-top:0">${L("<b>送出前預覽</b>：請確認下面就是你要交的報告與影片。<b>還沒有送出</b>，確認無誤再按「確認送出」。", "<b>Preview before submitting</b>: check that this is the report and the videos you want to hand in. <b>Nothing has been submitted yet</b>; press \"Confirm and submit\" when everything is right.")}</div>
+    ${zipHtml(file?.name, file?.size, pv.files, z?.err, !file && mine.hasFile ? mine.filename : null)}
+    ${videoHtml(L("實驗影片", "Experiment video"), exp, ck.exp)}
+    ${videoHtml(L("自述影片", "Self-explanation video"), self, ck.self)}
+    <p class="small muted">${L("你登入自己的 Google 帳號時通常看得到自己的影片；別人看不看得到，以上面「系統試開」的結果為準。", "You can usually see your own videos while signed in to your Google account; whether others can see them is shown by the check above.")}</p>
+    ${replace}
+    <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" type="button" data-pvgo="${esc(slug)}" ${bad ? "disabled" : ""}>${file ? L("確認送出", "Confirm and submit") : L("確認儲存連結", "Confirm and save links")}</button>
+      <button class="btn outline" type="button" data-pvback="${esc(slug)}">${L("返回修改", "Back to edit")}</button></div>`;
+  card.querySelector("[data-pvgo]").onclick = () => {
+    pvClose(slug);
+    file ? send(form, file) : saveLinks(form);
+  };
+  if (file && !z.err) pvMountPdf(card);
+}
+
+// 預覽已繳交的版本（從伺服器下載自己的 zip，在瀏覽器裡打開）
+async function previewMine(slug) {
+  const course = state.courses.find((c) => c.slug === slug);
+  const m = course.submit.mine ?? {};
+  pvClear();
+  const { card } = pvOpen(slug);
+  let z = { err: null };
+  try {
+    const res = await fetch(`/api/class/lab/file?course=${encodeURIComponent(slug)}`);
+    if (!res.ok) throw new Error(L("下載已繳交的檔案失敗，請再試一次。", "Could not download your submitted file. Please try again."));
+    z = await pvFiles(await res.arrayBuffer());
+  } catch (e) { z.err = e.message; }
+  card.innerHTML = `<div class="note ok" style="margin-top:0">${L(`<b>目前繳交的版本</b>（老師會看到的就是這些，${fmt(m.uploaded_at)} 上傳）`, `<b>Your current submission</b> (exactly what the teacher sees; uploaded ${fmt(m.uploaded_at)})`)}</div>
+    ${zipHtml(m.filename, m.size, pv.files, z.err)}
+    ${videoHtml(L("實驗影片", "Experiment video"), m.video_exp, m.expCheck)}
+    ${videoHtml(L("自述影片", "Self-explanation video"), m.video_self, m.selfCheck)}
+    <div class="row" style="display:flex;gap:8px;margin-top:12px"><button class="btn outline" type="button" data-pvback="${esc(slug)}">${L("關閉預覽", "Close preview")}</button></div>`;
+  if (!z.err) pvMountPdf(card);
 }
 
 async function saveLinks(form) {
@@ -369,7 +579,11 @@ document.addEventListener("click", async (ev) => {
     return savePrefs(course, [...course.prefs, add.dataset.addpref]);
   }
   const links = ev.target.closest("[data-links]");
-  if (links) return saveLinks(links.closest("form"));
+  if (links) return preview(links.closest("form"), null);
+  const back = ev.target.closest("[data-pvback]");
+  if (back) return pvClose(back.dataset.pvback);
+  const mineLink = ev.target.closest("[data-pvmine]");
+  if (mineLink) { ev.preventDefault(); return previewMine(mineLink.dataset.pvmine); }
   const pick = ev.target.closest("[data-pick]");
   const cancel = ev.target.closest("[data-cancel]");
   if (pick) {
