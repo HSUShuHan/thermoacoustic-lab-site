@@ -46,9 +46,9 @@ const allMaterials = (item.data.materials ?? []).slice().sort(
 // 實驗作業的檔案（type: "lab"）獨立成一個區塊，其餘留在課程教材
 const materials = allMaterials.filter((m) => m.type !== "lab");
 const labFiles = allMaterials.filter((m) => m.type === "lab");
-const labKindLabel: Record<string, string> = { zip: "ZIP 下載", pdf: "PDF", page: "網頁", locked: "需密碼" };
+const labKindLabel: Record<string, string> = { zip: "ZIP 下載", pdf: "PDF", page: "網頁", locked: "需密碼", video: "YouTube" };
 const labKind = (file: string) =>
-  file.endsWith(".zip") ? "zip" : file.endsWith(".pdf") ? "pdf" : file.includes("/lab/") ? "page" : "locked";
+  file.startsWith("https://youtu") ? "video" : file.endsWith(".zip") ? "zip" : file.endsWith(".pdf") ? "pdf" : file.includes("/lab/") ? "page" : "locked";
 ---
 
 <BaseLayout
