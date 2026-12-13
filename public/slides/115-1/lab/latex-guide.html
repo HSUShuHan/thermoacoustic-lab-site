@@ -146,7 +146,7 @@ xelatex 補救報告main</code></pre>
   <div class="tablewrap">
   <table>
     <tr><th>檔案</th><th>做什麼</th><th>要不要改</th></tr>
-    <tr><td><code>補救報告main.tex</code></td><td>主檔，把其他檔案組起來。編譯的是這個檔案。</td><td>只改 <code>showGuide</code> 一行（交件前改成 false）</td></tr>
+    <tr><td><code>補救報告main.tex</code></td><td>主檔，把其他檔案組起來。編譯的是這個檔案。</td><td>只改 <code>showGuide</code> 一行：交件前改成 false（關掉黃色指引框）</td></tr>
     <tr><td><code>基本資料info.tex</code></td><td>封面資料</td><td>要改</td></tr>
     <tr><td><code>內容report.tex</code></td><td>摘要、七節、參考文獻、附錄。報告內容全部寫在這裡。</td><td>要改</td></tr>
     <tr><td><code>figures/</code></td><td>放圖片的資料夾，自己建立</td><td>自己放圖</td></tr>
@@ -266,7 +266,7 @@ LaTeX 會自動排成一整段。
 <section id="final">
   <h2><span class="num">8</span>交件前</h2>
   <ol class="steps">
-    <li>在 <code>補救報告main.tex</code> 把 <code>\setboolean{showGuide}{true}</code> 改成 <code>false</code>，黃色指引框會全部消失。</li>
+    <li>在 <code>補救報告main.tex</code> 把 <code>\setboolean{showGuide}{true}</code> 改成 <code>false</code>（關掉黃色指引框）。</li>
     <li>編譯兩次，從頭到尾看一遍 PDF：沒有 ??、沒有留下【這裡改寫成：…】、封面學號題號正確。</li>
     <li>本文（不含封面與附錄）至少 10 頁。在模板資料夾執行下面的指令，確認各節字數都夠（最低字數見模板的 README）。</li>
   </ol>

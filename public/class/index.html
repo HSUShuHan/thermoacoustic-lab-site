@@ -223,14 +223,14 @@ function submitCard(c) {
     <div class="pv hidden" data-pv="${esc(c.slug)}"></div>
     <ul class="muted small" style="margin:12px 0 0;padding-left:18px">
       ${L(`<li>按下按鈕會先開啟<b>預覽</b>：看得到報告 PDF、壓縮檔裡的檔案與兩支影片，確認無誤再按「確認送出」才會真的上傳。</li>
-      <li>把整個報告資料夾壓縮成一個 <b>學號_題號.zip</b>，例如 ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip。<b>必備四樣，缺一項不予評分</b>：報告 PDF（showGuide 關掉後編譯的最新版）、完整 LaTeX 原始檔（含圖檔）、原始數據（Tracker .trk、phyphox 以 CSV 匯出的完整 ZIP 或讀數表）、分析用的程式或試算表（全部在 Tracker 完成的，.trk 就算）。</li>
+      <li>把整個報告資料夾壓縮成一個 <b>學號_題號.zip</b>，例如 ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip。<b>必備四樣，缺一項不予評分</b>：報告 PDF（把 showGuide 改成 false、關掉黃色指引框後編譯的最新版）、完整 LaTeX 原始檔（含圖檔）、原始數據（Tracker .trk、phyphox 以 CSV 匯出的完整 ZIP 或讀數表）、分析用的程式或試算表（全部在 Tracker 完成的，.trk 就算）。</li>
       <li>影片不要放進壓縮檔：上傳到 YouTube（不公開）或 Google 雲端硬碟，權限設成「知道連結的人都能觀看」，再把連結貼在上面。</li>
       <li>超過 ${sb.maxMb} MB 多半是手機照片太大，先把照片縮小再壓縮。</li>
       <li>截止前可以重新上傳，系統只保留最後一份；截止後就不能再上傳或改連結。</li>
       <li>儲存連結時系統會試開影片，別人打不開會標紅字；建議再自己用瀏覽器的無痕視窗開一次確認。</li>
       <li>壓縮檔與兩支影片連結<b>三項都交齊</b>才算繳交成功，系統會寄信通知到你的學校信箱（t學號@ntut.org.tw）；之後再重傳或改連結，也會再通知一次。還沒交齊只算暫存，不會寄信。</li>`,
       `<li>Pressing the button first opens a <b>preview</b> of the report PDF, the files in the zip and both videos; nothing is uploaded until you press "Confirm and submit".</li>
-      <li>Compress the whole report folder into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip. <b>Four items are required; missing any of them means the work is not graded</b>: the report PDF (latest build with showGuide off), the complete LaTeX sources (with all figures), the raw data (Tracker .trk, the full phyphox CSV export ZIP, or your reading table), and the analysis program or spreadsheet (if everything was done in Tracker, the .trk counts).</li>
+      <li>Compress the whole report folder into one <b>studentID_topic.zip</b>, e.g. ${esc(state.sid)}_${esc(c.mine?.id ?? "A1")}.zip. <b>Four items are required; missing any of them means the work is not graded</b>: the report PDF (the latest build with showGuide set to false, which hides the yellow guide boxes), the complete LaTeX sources (with all figures), the raw data (Tracker .trk, the full phyphox CSV export ZIP, or your reading table), and the analysis program or spreadsheet (if everything was done in Tracker, the .trk counts).</li>
       <li>Do not put videos in the zip: upload them to YouTube (unlisted) or Google Drive, set sharing to "anyone with the link can view", and paste the links above.</li>
       <li>Files over ${sb.maxMb} MB are usually caused by full-size phone photos; shrink the photos before compressing.</li>
       <li>You can re-upload until the deadline; only the last upload is kept. After the deadline, uploads and link edits are closed.</li>
