@@ -25,9 +25,9 @@ migrations_dir = "migrations"
 # 實驗作業繳交的壓縮檔（worker/class/submit.mjs）。R2 要先在 Cloudflare 後台開通，再建 bucket：
 #   npx wrangler r2 bucket create thermoacoustic-class-files
 # 之後取消下面三行的註解並部署。沒有這個綁定時，學生頁顯示「繳交功能尚未開通」，其餘功能照常。
-# [[r2_buckets]]
-# binding = "CLASS_FILES"
-# bucket_name = "thermoacoustic-class-files"
+[[r2_buckets]]
+binding = "CLASS_FILES"
+bucket_name = "thermoacoustic-class-files"
 
 [vars]
 TEACHER_EMAILS = "bookhsu@ntut.edu.tw,bookhsu@mail.ntut.edu.tw"
