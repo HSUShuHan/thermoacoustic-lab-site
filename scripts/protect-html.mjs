@@ -30,7 +30,7 @@ const title = opt("title") ?? deck.toString("utf8").match(/<title>([^<]*)<\/titl
 const { enc, keyHex, hash } = encryptPayload(deck);
 const src = payloadUrl({ semester, out, ext: ".html.enc", hash });
 const html = `<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8">
+<html lang="${esc(opt("lang") ?? "zh-Hant")}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${esc(title)}</title>

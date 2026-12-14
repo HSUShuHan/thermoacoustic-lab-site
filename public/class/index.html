@@ -161,12 +161,12 @@ function renderCourse(c) {
           `${mathify.tex("N")} = last two digits of your student ID (${String(mine.param.N).padStart(2, "0")}); last digit ${mathify.tex("d")} = ${mine.param.d}. This value must be visible in your experiment video. Within ±10% of the assigned value counts as matching; always calculate with your measured values.`)}</div>
         ${c.phase === "phase1" || c.phase === "phase2" ? `<p style="margin:12px 0 0"><button class="btn sm danger" data-cancel="${esc(c.slug)}">${L("取消登記", "Cancel registration")}</button>
           <span class="muted small">${L(`要換題可以直接在下方按「換成這題」，原題名額會釋出；${fmt(c.schedule.selectEnd)} 後不能再換。`, `To change topics, press “Switch to this” below; your old seat is released. No switching after ${fmt(c.schedule.selectEnd)}.`)}</span></p>` : ""}
-      </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(c.labUrl)}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(c.labUrl)}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
+      </div>` : c.canSelect ? `<p class="muted">${L(`每人一題、每題最多 ${c.topics[0]?.capacity ?? 3} 人，先選先得。題卡細節請看<a href="${esc(L(c.labUrl, c.labUrl.replace(/\.html$/, "-en.html")))}">實驗作業說明</a>。`, `One topic per student, up to ${c.topics[0]?.capacity ?? 3} students per topic, first come, first served. Topic details are in the <a href="${esc(L(c.labUrl, c.labUrl.replace(/\.html$/, "-en.html")))}">lab assignment guide</a> (in Chinese).`)}</p>` : ""}
     ${submitCard(c)}
     <div class="card" style="padding-top:4px">
       ${groups.map((g) => `<div class="group">${esc(g.name)}</div>${g.items.map(topicRow).join("")}`).join("")}
     </div>
-    <p class="small"><a href="${esc(c.labUrl)}">${L("實驗作業說明（題卡、報告範本、影片規範）", "Lab assignment guide (topic cards, report template, video rules; in Chinese)")}</a></p>
+    <p class="small"><a href="${esc(L(c.labUrl, c.labUrl.replace(/\.html$/, "-en.html")))}">${L("實驗作業說明（題卡、報告範本、影片規範）", "Lab assignment guide (task cards, report template, video rules)")}</a></p>
   </section>`;
 }
 
