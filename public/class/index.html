@@ -218,7 +218,7 @@ function submitCard(c) {
       <label>${L("自述影片連結", "Self-explanation video link")}<input type="url" name="videoSelf" placeholder="https://" value="${esc(m.video_self ?? "")}"></label>
       <div class="row"><button class="btn" type="submit">${L("預覽並送出", "Preview and submit")}</button>
         <button class="btn outline" type="button" data-links="${esc(c.slug)}">${L("只儲存影片連結", "Save links only")}</button></div>
-      <div class="bar hidden"><i></i></div>
+      <div class="upbar hidden"><i></i></div>
     </form>
     <div class="pv hidden" data-pv="${esc(c.slug)}"></div>
     <ul class="muted small" style="margin:12px 0 0;padding-left:18px">
@@ -258,7 +258,7 @@ function send(form, file) {
   fd.append("file", file);
   fd.append("videoExp", form.videoExp.value.trim());
   fd.append("videoSelf", form.videoSelf.value.trim());
-  const bar = form.querySelector(".bar"), fill = bar.querySelector("i");
+  const bar = form.querySelector(".upbar"), fill = bar.querySelector("i");
   const btns = form.querySelectorAll("button");
   btns.forEach((b) => (b.disabled = true));
   bar.classList.remove("hidden");
