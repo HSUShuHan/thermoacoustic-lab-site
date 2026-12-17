@@ -3,3 +3,6 @@
 
 /slides/review-116/*
   X-Robots-Tag: noindex
+
+/slides/lab/*
+  X-Robots-Tag: noindex
