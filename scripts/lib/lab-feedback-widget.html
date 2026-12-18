@@ -56,6 +56,10 @@
 .lfb-tools button{border:1px solid #9ca3af;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:400;padding:2px 10px;cursor:pointer;opacity:.8}
 .lfb-tools button:hover{opacity:1}
 .lfb-extract{position:absolute;left:-99999px;top:0;width:640px}
+.lfb-figs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px dashed #9ca3af;border-radius:10px;font-family:Inter,"Noto Sans TC",system-ui,sans-serif;font-size:13px;line-height:1.5}
+.lfb-figs .lfb-figs-msg{flex:1 1 100%}
+.lfb-figs button{border:1px solid #9ca3af;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:3px 10px;cursor:pointer}
+.lfb-figs button.lfb-done{border-color:#16a34a}
 @media print{#lfb-root,.lfb-tools{display:none!important}}
 </style>
 <div id="lfb-root"></div>
@@ -125,8 +129,26 @@
     } catch (e) {}
     return map;
   }
+  // 夠大的 svg 與 img 才算圖（標誌、圖示不算）；收合區塊裡的也算，所以用圖本身的尺寸判斷
+  function isFigure(x) {
+    if (x.closest("mjx-container, #lfb-root, .lfb-tools, .lfb-figs")) return false;
+    if (x.tagName === "IMG") return (x.naturalWidth || +x.getAttribute("width") || 0) >= 200;
+    var vb = x.viewBox && x.viewBox.baseVal;
+    return (vb && vb.width ? vb.width : x.getBoundingClientRect().width) >= 200;
+  }
+  function figuresIn(nodes) {
+    var out = [];
+    nodes.forEach(function (n) {
+      if (n.nodeType !== 1) return;
+      (n.matches("svg, img") ? [n] : []).concat(Array.prototype.slice.call(n.querySelectorAll("svg, img")))
+        .forEach(function (x) { if (isFigure(x)) out.push(x); });
+    });
+    return out;
+  }
+  // 回傳 { text, figs }：文字裡的圖換成「［圖 n：說明］」，figs 是對應的圖（頁面上的元素），順序相同
   function extract(nodes) {
-    var map = texMap(), live = [];
+    var map = texMap(), live = [], figs = figuresIn(nodes);
+    figs.forEach(function (x, i) { x.setAttribute("data-lfb-f", i + 1); });
     nodes.forEach(function (n) {
       if (n.nodeType !== 1) return;
       if (n.matches("mjx-container")) live.push(n);
@@ -136,19 +158,87 @@
     var box = el("div", { class: "lfb-extract" });
     nodes.forEach(function (n) { box.appendChild(n.cloneNode(true)); });
     live.forEach(function (x) { x.removeAttribute("data-lfb-m"); });
+    figs.forEach(function (x) { x.removeAttribute("data-lfb-f"); });
     box.querySelectorAll("[data-lfb-m]").forEach(function (c) {
       c.replaceWith(document.createTextNode(map.get(live[+c.getAttribute("data-lfb-m")]) || "［數學式］"));
     });
     box.querySelectorAll(".lfb-tools, script, style").forEach(function (x) { x.remove(); });
     box.querySelectorAll("svg, img").forEach(function (x) {
-      var alt = x.getAttribute("aria-label") || x.getAttribute("alt") || "";
-      x.replaceWith(document.createTextNode(alt ? "［圖：" + alt + "］" : "［圖］"));
+      var n = x.getAttribute("data-lfb-f"), alt = x.getAttribute("aria-label") || x.getAttribute("alt") || "";
+      x.replaceWith(document.createTextNode(n ? "［圖 " + n + (alt ? "：" + alt : "") + "］" : ""));
     });
     box.querySelectorAll("details").forEach(function (d) { d.open = true; });
     document.body.appendChild(box);
     var text = box.innerText.replace(/ /g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     box.remove();
-    return text;
+    return { text: text, figs: figs };
+  }
+
+  // ---------- 圖轉成 PNG，複製到剪貼簿（不支援時改成下載） ----------
+  var STYLE_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin",
+    "opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "letter-spacing", "color", "visibility"];
+  function pageBg(node) {
+    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+      var c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c)) return c;
+    }
+    return "#ffffff";
+  }
+  function toPng(node) {
+    return new Promise(function (resolve, reject) {
+      var done = function (c) { c.toBlob(function (b) { b ? resolve(b) : reject(new Error("圖轉檔失敗")); }, "image/png"); };
+      if (node.tagName === "IMG") {
+        var s = Math.min(1, 1600 / Math.max(node.naturalWidth, node.naturalHeight));
+        var c = el("canvas"); c.width = Math.round(node.naturalWidth * s); c.height = Math.round(node.naturalHeight * s);
+        try { c.getContext("2d").drawImage(node, 0, 0, c.width, c.height); done(c); } catch (e) { reject(e); }
+        return;
+      }
+      // 內嵌 SVG 用到頁面的 CSS 變數，先把算出來的樣式寫進複本再轉成圖
+      var vb = node.viewBox && node.viewBox.baseVal, r = node.getBoundingClientRect();
+      var w = r.width || (vb && vb.width) || 700, h = r.height || (vb && vb.width ? w * vb.height / vb.width : 400);
+      var clone = node.cloneNode(true);
+      var src = [node].concat(Array.prototype.slice.call(node.querySelectorAll("*")));
+      var dst = [clone].concat(Array.prototype.slice.call(clone.querySelectorAll("*")));
+      src.forEach(function (a, i) {
+        var cs = getComputedStyle(a);
+        STYLE_PROPS.forEach(function (p) { var v = cs.getPropertyValue(p); if (v) dst[i].style.setProperty(p, v); });
+      });
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      clone.setAttribute("width", w); clone.setAttribute("height", h);
+      var img = new Image(), k = Math.min(3, 1600 / w);
+      img.onload = function () {
+        var c = el("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        var g = c.getContext("2d"); g.fillStyle = pageBg(node); g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height); done(c);
+      };
+      img.onerror = function () { reject(new Error("圖轉檔失敗")); };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    });
+  }
+  function copyFigure(node, n, btn) {
+    var png = toPng(node), old = "圖 " + n;
+    var say = function (t, ok) { btn.textContent = t; if (ok) btn.classList.add("lfb-done"); setTimeout(function () { btn.textContent = old; }, 2600); };
+    var download = function () {
+      png.then(function (b) {
+        var a = el("a", { href: URL.createObjectURL(b), download: PAGE + "-圖" + n + ".png" });
+        document.body.appendChild(a); a.click(); a.remove();
+        say("已下載，請把檔案拖進 AI", true);
+      }, function (e) { say(e.message || "圖轉檔失敗"); });
+    };
+    if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+      var item; try { item = new ClipboardItem({ "image/png": png }); } catch (e) { return download(); }
+      navigator.clipboard.write([item]).then(function () { say("已複製圖 " + n + "，去貼上", true); }, download);
+    } else download();
+  }
+  // 「複製給 AI」之後出現的那一排：一張圖一個按鈕
+  function figureBar(figs, intro) {
+    var bar = el("div", { class: "lfb-figs" }, el("span", { class: "lfb-figs-msg", text: intro }));
+    figs.forEach(function (node, i) {
+      var b = el("button", { type: "button", text: "圖 " + (i + 1), title: node.getAttribute("aria-label") || node.getAttribute("alt") || "",
+        onclick: function () { copyFigure(node, i + 1, b); } });
+      bar.append(b);
+    });
+    return bar;
   }
   function nodesOf(h) {
     var sec = h.closest("section");
@@ -164,12 +254,13 @@
   }
   function rulesText() {
     var r = document.getElementById("rules");
-    return r ? extract([r]) : "";
+    return r ? extract([r]).text : "";
   }
-  function forAI(title, text) {
+  var FIG_NOTE = "（文中的［圖 n］是圖，我會在這段文字之後一張一張貼上，編號相同。）";
+  function forAI(title, text, nfig) {
     var rules = rulesText(), parts = [PREFACE];
     if (rules && text.indexOf(rules) < 0) parts.push("【一定要守的規則（須知原文）】\n" + rules);
-    parts.push("【我要問的這一節：" + title + "】\n" + text);
+    parts.push("【我要問的這一節：" + title + "】\n" + (nfig ? FIG_NOTE + "\n" : "") + text);
     parts.push("【我的問題】\n（請在這裡寫下你的問題）");
     return parts.join("\n\n");
   }
@@ -377,20 +468,25 @@
   }
   function renderTools() {
     var box = el("div");
-    box.append(el("p", { class: "lfb-hint", text: "把須知貼給你自己的 AI（ChatGPT、Gemini 等）時，用下面的按鈕。內容前面會自動帶上回答規則和「一定要守的」那一節，AI 才不會自己編步驟。每一節標題下面也有「複製給 AI」。" }));
-    var b1 = el("button", { class: "lfb-btn2", type: "button", text: "複製整份須知（給 AI）", onclick: function () { copy(wholeText(), b1); } });
+    box.append(el("p", { class: "lfb-hint", text: "把須知貼給你自己的 AI（ChatGPT、Gemini 等）時，用下面的按鈕。內容前面會自動帶上回答規則和「一定要守的」那一節，AI 才不會自己編步驟。每一節標題下面也有「複製給 AI」。圖不能和文字一次複製，所以複製文字之後會出現「圖 1、圖 2…」的按鈕，一張一張按、一張一張貼到 AI。" }));
+    var figBox = el("div", { style: "margin-top:10px" });
+    var b1 = el("button", { class: "lfb-btn2", type: "button", text: "複製整份須知（給 AI）", onclick: function () {
+      var w = whole(); copy(w.text, b1);
+      figBox.replaceChildren(w.figs.length ? figureBar(w.figs, "文字已複製，先貼到你的 AI。整份有 " + w.figs.length + " 張圖，需要哪一張再按、再貼：") : "");
+    } });
     var b2 = el("button", { class: "lfb-btn2", type: "button", text: "下載文字檔", style: "margin-left:6px", onclick: function () {
-      var a = el("a", { href: URL.createObjectURL(new Blob([wholeText()], { type: "text/plain;charset=utf-8" })), download: PAGE + "-給AI.txt" });
+      var a = el("a", { href: URL.createObjectURL(new Blob([whole().text], { type: "text/plain;charset=utf-8" })), download: PAGE + "-給AI.txt" });
       document.body.appendChild(a); a.click(); a.remove();
     } });
-    box.append(el("div", {}, b1, b2));
+    box.append(el("div", {}, b1, b2), figBox);
     box.append(el("p", { class: "lfb-hint", style: "margin-top:12px", text: "AI 說的和須知不一樣時，以須知為準，並用「回報」告訴老師。照 AI 的回答做了什麼，送出回饋時把它貼在「AI 的回答」。" }));
     return box;
   }
-  function wholeText() {
+  function whole() {
     var secs = Array.prototype.slice.call(document.querySelectorAll("section[id]"));
-    var text = secs.length ? extract(secs) : extract(Array.prototype.slice.call(document.body.children).filter(function (n) { return n.id !== "lfb-root" && !/^(SCRIPT|STYLE)$/.test(n.tagName); }));
-    return [PREFACE, "【須知全文：" + document.title + "】\n" + text, "【我的問題】\n（請在這裡寫下你的問題）"].join("\n\n");
+    var x = extract(secs.length ? secs : Array.prototype.slice.call(document.body.children).filter(function (n) { return n.id !== "lfb-root" && !/^(SCRIPT|STYLE)$/.test(n.tagName); }));
+    return { figs: x.figs, text: [PREFACE, "【須知全文：" + document.title + "】\n" + (x.figs.length ? FIG_NOTE + "\n" : "") + x.text,
+      "【我的問題】\n（請在這裡寫下你的問題）"].join("\n\n") };
   }
   // soft：背景更新時呼叫；正在填表或打字就只更新按鈕上的數字，不重畫面板
   function render(soft) {
@@ -424,8 +520,16 @@
       var f = panel.querySelector("form"); if (f) keep(f);
       state.section = { id: id, title: titleOf(h) }; toggle(true, "new");
     } });
-    var b2 = el("button", { type: "button", text: "複製給 AI", onclick: function () { copy(forAI(titleOf(h), extract(nodesOf(h))), b2); } });
-    h.insertAdjacentElement("afterend", el("div", { class: "lfb-tools" }, b1, b2));
+    var tools = el("div", { class: "lfb-tools" });
+    var b2 = el("button", { type: "button", text: "複製給 AI", onclick: function () {
+      var x = extract(nodesOf(h));
+      copy(forAI(titleOf(h), x.text, x.figs.length), b2);
+      if (tools.nextElementSibling && tools.nextElementSibling.classList.contains("lfb-figs")) tools.nextElementSibling.remove();
+      if (x.figs.length) tools.insertAdjacentElement("afterend", figureBar(x.figs,
+        "文字已複製，先貼到你的 AI。這一節有 " + x.figs.length + " 張圖，接著一張一張按、一張一張貼："));
+    } });
+    tools.append(b1, b2);
+    h.insertAdjacentElement("afterend", tools);
   });
 
   render();
