@@ -77,12 +77,12 @@ const KIND = { photo: ["拍照", "photo"], text: ["文字", "text"], choice: ["�
 const count = (a) => a.filter((x) => x.ok).length;
 const graded = (qs) => qs.filter((q) => q.s === "ok" || q.s === "x");
 const right = (qs) => qs.filter((q) => q.s === "ok").length;
-// 一小題的對錯：✓ 我的答案／✗ 我的答案與正解／未批改／未作答（附正解）
+// 一小題的對錯：✓ 我的答案／✗ 我的答案與正解／未作答（附正解）；沒有正解的小題（s 為 u）不顯示
 function chip(q, i, many) {
   const no = many ? `${i + 1}. ` : "";
   if (q.s === "ok") return `<span class="q ok">${no}✓ ${esc(q.mine)}</span>`;
   if (q.s === "x") return `<span class="q x">${no}✗ ${L(`你答 ${esc(q.mine)}，正解 ${esc(q.key)}`, `yours ${esc(q.mine)}, answer ${esc(q.key)}`)}</span>`;
-  if (q.s === "u") return `<span class="q">${no}${L("未批改", "not graded")}</span>`;
+  if (q.s === "u") return "";
   return `<span class="q">${no}${L("未作答", "no answer")}${q.key ? L(`，正解 ${esc(q.key)}`, `, answer ${esc(q.key)}`) : ""}</span>`;
 }
 function row(a) {
