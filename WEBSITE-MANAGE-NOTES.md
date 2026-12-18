@@ -19,6 +19,6 @@
 
 
 ## 2026-12-18 實驗室內部文件加回饋區
-- `/slides/lab/` 的量測須知與三份回饋頁加了回饋區（右下角「回饋／提問」、每節「回報這一節」「複製給 AI」）。老師的清單頁是 `/slides/lab/feedback-admin`，密碼與實驗室密碼相同（PI 指定）。回饋視窗可以拖曳調整大小（桌機拖左上角、手機拖上緣），也有「放大」按鈕。
+- `/slides/lab/` 的量測須知與三份回饋頁加了回饋區（右下角「回饋／提問」、每節「回報這一節」「複製給 AI」）。老師的清單頁是 `/slides/lab/feedback-admin`，密碼和實驗室密碼不同（PI 指定，存在本機的 feedback.json）。回饋視窗可以拖曳調整大小（桌機拖左上角、手機拖上緣），也有「放大」按鈕。
 - 後端：`worker/lab/feedback.mjs`（`/api/lab/*`），D1 新增兩張表（migration 0018，已套用到線上），照片存 R2 `labfb/`。做法與指令見 CLAUDE.md「更新實驗室內部文件」。
 - token 不在 repo：本機 `~/.config/thermoacoustic-lab/feedback.json`。換電腦時要把這個檔帶過去，否則無法重新加密頁面（或依 CLAUDE.md 換一組新的）。
