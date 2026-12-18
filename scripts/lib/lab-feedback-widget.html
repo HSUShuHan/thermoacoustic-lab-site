@@ -60,7 +60,9 @@
 .lfb-figs .lfb-figs-msg{flex:1 1 100%}
 .lfb-figs button{border:1px solid #9ca3af;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:3px 10px;cursor:pointer}
 .lfb-figs button.lfb-done{border-color:#16a34a}
-@media print{#lfb-root,.lfb-tools{display:none!important}}
+.lfb-photo-btn{margin-left:6px;border:1px solid var(--lfb-accent,#dc2626);border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:400;padding:1px 10px;cursor:pointer;white-space:nowrap;font-family:Inter,"Noto Sans TC",system-ui,sans-serif}
+.lfb-photo-btn.lfb-done{border-color:#16a34a}
+@media print{#lfb-root,.lfb-tools,.lfb-photo-btn{display:none!important}}
 </style>
 <div id="lfb-root"></div>
 <script>
@@ -162,7 +164,7 @@
     box.querySelectorAll("[data-lfb-m]").forEach(function (c) {
       c.replaceWith(document.createTextNode(map.get(live[+c.getAttribute("data-lfb-m")]) || "［數學式］"));
     });
-    box.querySelectorAll(".lfb-tools, script, style").forEach(function (x) { x.remove(); });
+    box.querySelectorAll(".lfb-tools, .lfb-photo-btn, script, style").forEach(function (x) { x.remove(); });
     box.querySelectorAll("svg, img").forEach(function (x) {
       var n = x.getAttribute("data-lfb-f"), alt = x.getAttribute("aria-label") || x.getAttribute("alt") || "";
       x.replaceWith(document.createTextNode(n ? "［圖 " + n + (alt ? "：" + alt : "") + "］" : ""));
@@ -293,7 +295,7 @@
   function load() {
     return api("/feedback?page=" + encodeURIComponent(PAGE)).then(function (d) {
       state.items = d.items || []; state.loaded = true; state.err = "";
-    }, function (e) { state.err = e.message; }).then(function () { render(true); });
+    }, function (e) { state.err = e.message; }).then(function () { render(true); markPhotos(); });
   }
 
   // ---------- 照片：先縮到長邊 1600 px 的 JPEG 再上傳 ----------
@@ -531,6 +533,35 @@
     tools.append(b1, b2);
     h.insertAdjacentElement("afterend", tools);
   });
+
+  // ---------- 須知裡標了 data-lfb-photo 的地方：加「上傳這張照片」按鈕 ----------
+  // 按下去會打開「新增」，類型選「完成一步」，內容先帶一行「照片：<說明>」，這一行也用來判斷哪幾張已經傳過。
+  var photoBtns = [];
+  Array.prototype.slice.call(document.querySelectorAll("[data-lfb-photo]")).forEach(function (n) {
+    if (root.contains(n)) return;
+    var label = n.getAttribute("data-lfb-photo"), tag = "照片：" + label;
+    var sub = n.closest(".sub"), sec = n.closest("section[id]");
+    var h = (sub && sub.querySelector("h3")) || (sec && sec.querySelector("h2"));
+    var b = el("button", { type: "button", class: "lfb-photo-btn", text: "上傳這張照片", onclick: function () {
+      var f = panel.querySelector("form"); if (f) keep(f);
+      if (h) state.section = { id: h.id || (sec ? sec.id : ""), title: titleOf(h) };
+      state.kind = "done";
+      if ((state.draft || "").indexOf(tag) < 0) state.draft = (state.draft ? state.draft.replace(/\s*$/, "\n") : "") + tag + "\n";
+      toggle(true, "new");
+      var fi = panel.querySelector("input[type=file]");
+      if (fi) { fi.scrollIntoView({ block: "center" }); fi.focus(); }
+    } });
+    n.append(" ", b);
+    photoBtns.push({ tag: tag, btn: b });
+  });
+  function markPhotos() {
+    (photoBtns || []).forEach(function (p) {
+      var n = 0;
+      state.items.forEach(function (it) { if ((it.photos || []).length && String(it.body || "").indexOf(p.tag) >= 0) n += it.photos.length; });
+      p.btn.textContent = n ? "已上傳 " + n + " 張，再傳一張" : "上傳這張照片";
+      p.btn.classList.toggle("lfb-done", n > 0);
+    });
+  }
 
   render();
   load();
