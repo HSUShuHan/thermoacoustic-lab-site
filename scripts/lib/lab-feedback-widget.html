@@ -330,11 +330,13 @@
     var fd = new FormData();
     fd.append("page", PAGE); fd.append("kind", state.kind); fd.append("body", body);
     fd.append("author", form.querySelector("[name=author]").value.trim());
+    fd.append("email", form.querySelector("[name=email]").value.trim());
     fd.append("nas", form.querySelector("[name=nas]").value.trim());
     fd.append("ai", form.querySelector("[name=ai]").value.trim());
     if (state.section) { fd.append("section", state.section.id || ""); fd.append("sectionTitle", state.section.title || ""); }
     state.photos.forEach(function (p, i) { fd.append("photo", p.blob, "photo" + (i + 1) + ".jpg"); });
     store.set("lfb-name", form.querySelector("[name=author]").value.trim());
+    store.set("lfb-email", form.querySelector("[name=email]").value.trim());
     state.busy = true; state.msg = { text: "送出中…" }; render();
     api("/feedback", { method: "POST", body: fd }).then(function () {
       var kind = state.kind;
@@ -409,6 +411,9 @@
       ? el("div", { class: "lfb-where" }, state.section.title, el("button", { type: "button", text: "不指定", onclick: function () { keep(f); state.section = null; render(); } }))
       : el("div", { class: "lfb-where lfb-hint", text: "沒有指定。想指定的話，關掉這個視窗，按那一節標題下面的「回報這一節」。" }));
     f.append(el("label", { text: "姓名" }), el("input", { type: "text", name: "author", maxlength: "40", value: state.name != null ? state.name : (store.get("lfb-name") || "") }));
+    f.append(el("label", {}, "信箱", el("span", { class: "lfb-hint", text: "　有回覆時寄信通知你，可以不填" })));
+    var mail = el("input", { type: "text", name: "email", maxlength: "120", inputmode: "email", autocomplete: "email", placeholder: "例如 t學號@ntut.org.tw" });
+    mail.value = state.email != null ? state.email : (store.get("lfb-email") || ""); f.append(mail);
     f.append(el("label", {}, "內容", el("span", { class: "lfb-hint", text: state.kind === "report" ? "　寫下那幾筆的數字、檔名、你看到的情況" : "" })));
     var ta = el("textarea", { name: "body", maxlength: "4000", required: true }); ta.value = state.draft || ""; f.append(ta);
     f.append(el("label", {}, "照片", el("span", { class: "lfb-hint", text: "　接線、儀器畫面、感測器編號，最多 6 張" })));
@@ -432,6 +437,7 @@
   // 重畫前先記住已經打的字
   function keep(f) {
     state.draft = f.querySelector("[name=body]").value; state.name = f.querySelector("[name=author]").value;
+    state.email = f.querySelector("[name=email]").value;
     state.nas = f.querySelector("[name=nas]").value; state.ai = f.querySelector("[name=ai]").value;
   }
   function renderList() {

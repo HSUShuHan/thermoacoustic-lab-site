@@ -1,7 +1,9 @@
 // 實驗室內部文件的回饋區：/api/lab/*
 // 頁面是 staticrypt 加密的靜態頁（public/slides/lab/），解開後的 HTML 內嵌一把 token；這裡只比對 token 的 SHA-256，
 // token 本身不在 repo 裡（repo 是公開的）。學生 token 可以讀寫該頁的回饋；管理 token（老師的清單頁與助理）可以讀全部、
-// 以老師或助理的身分回覆、改狀態。照片存 R2（CLASS_FILES），文字存 D1（CLASS_DB），schema 見 migrations/0018。
+// 以老師或助理的身分回覆、改狀態。照片存 R2（CLASS_FILES），文字存 D1（CLASS_DB），schema 見 migrations/0018、0020。
+// 通知信：新的提問與回報、學生在舊的一則底下追問，寄給老師；老師或助理回覆，寄給學生（表單留的信箱，
+// 沒留就用姓名查 lab_members）。學生的信箱只回給管理 token，不回給學生 token（那把 token 是全頁共用的）。
 import { fail, json, sha256 } from "../class/util.mjs";
 import { sendMail } from "../class/mail.mjs";
 
@@ -16,7 +18,9 @@ const MAX_REQUEST_BYTES = 16e6;
 const MAX_PER_HOUR = 40;              // 全站每小時新增則數的上限，擋掉失控的重送
 const SITE = "https://thermoacoustictw.org";
 
+const WHO = { teacher: "老師", assistant: "助理（AI）" };
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
+const EMAIL_RE = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']+$/;
 const slug = (v) => (/^[a-z0-9][a-z0-9-]{0,79}$/.test(String(v ?? "")) ? String(v) : null);
 
 async function roleOf(request, url) {
@@ -26,7 +30,7 @@ async function roleOf(request, url) {
   return h === ADMIN_HASH ? "admin" : h === STUDENT_HASH ? "student" : null;
 }
 
-function shape(row, replies) {
+function shape(row, replies, role) {
   let photos = [];
   try { photos = JSON.parse(row.photos ?? "[]"); } catch {}
   return {
@@ -34,6 +38,7 @@ function shape(row, replies) {
     kind: row.kind, author: row.author, body: row.body, nas: row.nas_files, ai: row.ai_answer,
     photos: photos.map((p) => ({ n: p.n, size: p.size })), status: row.status,
     replies: replies.filter((r) => r.feedback_id === row.id).map((r) => ({ at: r.created_at, author: r.author, body: r.body })),
+    ...(role === "admin" ? { email: row.email ?? null } : {}),
   };
 }
 
@@ -54,7 +59,7 @@ async function list(env, url, role) {
       `SELECT * FROM lab_feedback_replies WHERE feedback_id IN (${ids.map(() => "?").join(",")}) ORDER BY created_at`,
     ).bind(...ids).all()).results;
   }
-  return json({ items: rows.map((r) => shape(r, replies)), now: Date.now() });
+  return json({ items: rows.map((r) => shape(r, replies, role)), now: Date.now() });
 }
 
 // 新的提問與回報寄一封通知給老師（課堂系統連接的 Gmail）；沒有連接或寄信失敗都不影響送出
@@ -83,6 +88,53 @@ function notify(ctx, env, row) {
   })());
 }
 
+// 學生在舊的一則底下追問：寄給老師（追問裡可能是事故，不能等人回頁面才看到）
+function notifyFollowUp(ctx, env, row, text) {
+  const to = (env.TEACHER_EMAILS ?? "").split(",")[0]?.trim();
+  if (!to) return;
+  ctx.waitUntil((async () => {
+    try {
+      await sendMail(env, {
+        to,
+        subject: `[實驗室回饋區] 追問：${row.author || "未署名"}${row.section_title ? "（" + row.section_title + "）" : ""}`,
+        text: [
+          `學生在原本的${KINDS[row.kind] ?? "回饋"}底下補了一則，狀態已改回「等回覆」。`,
+          `頁面：${SITE}/slides/lab/${row.page}${row.section ? "#" + row.section : ""}`,
+          "", "追問：", text, "", "原本寫的：", String(row.body ?? "").slice(0, 600),
+          "", `清單頁：${SITE}/slides/lab/feedback-admin`,
+        ].join("\n"),
+      });
+    } catch {}
+  })());
+}
+
+// 老師或助理回覆：寄給學生。回傳寄到哪裡、有沒有寄成，回覆的人看得到
+async function notifyStudent(env, row, author, text) {
+  let to = row.email;
+  if (!to && row.author) {
+    const m = await env.CLASS_DB.prepare("SELECT email FROM lab_members WHERE name = ? AND active = 1").bind(row.author).first();
+    to = m?.email ?? null;
+  }
+  if (!to) return { mailed: false, why: "這一則沒有信箱，名單裡也查不到這個姓名" };
+  try {
+    const r = await sendMail(env, {
+      to,
+      subject: `[熱聲實驗室] 你的${KINDS[row.kind] ?? "回饋"}有新回覆${row.section_title ? "（" + row.section_title + "）" : ""}`,
+      text: [
+        `${WHO[author] ?? "老師"}回覆了你在實驗室頁面送出的${KINDS[row.kind] ?? "回饋"}。`,
+        "", "回覆：", text,
+        "", "你原本寫的：", String(row.body ?? "").slice(0, 400),
+        "", `看全部紀錄或繼續回覆：${SITE}/slides/lab/${row.page}`,
+        "（打開頁面，按右下角的「回饋／提問」，再按「紀錄」。）",
+        "", "這封信由實驗室網站自動寄出，寄件人是老師的信箱。",
+      ].join("\n"),
+    });
+    return r?.sent ? { mailed: true } : { mailed: false, why: r?.skipped ?? "沒有寄出" };
+  } catch (e) {
+    return { mailed: false, why: String(e?.message ?? e).slice(0, 200) };
+  }
+}
+
 async function create(request, env, ctx) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BYTES) return fail(413, "too_large", "一次送出的照片太大，請少傳幾張。");
   const form = await request.formData().catch(() => null);
@@ -93,6 +145,8 @@ async function create(request, env, ctx) {
   if (!page) return fail(400, "bad_page", "頁面代號不對。");
   if (!KINDS[kind]) return fail(400, "bad_kind", "請選一個類型。");
   if (!body) return fail(400, "empty", "請寫下內容。");
+  const email = clip(form.get("email"), 120).toLowerCase();
+  if (email && !EMAIL_RE.test(email)) return fail(400, "bad_email", "信箱的格式不對；不想留可以清空。");
   const files = form.getAll("photo").filter((f) => f && typeof f === "object" && "arrayBuffer" in f && f.size > 0);
   if (files.length > MAX_PHOTOS) return fail(400, "too_many", `一次最多 ${MAX_PHOTOS} 張照片。`);
   for (const f of files) {
@@ -113,9 +167,9 @@ async function create(request, env, ctx) {
     ai_answer: clip(form.get("ai"), 6000) || null,
   };
   const ins = await env.CLASS_DB.prepare(
-    `INSERT INTO lab_feedback (created_at, page, section, section_title, kind, author, body, nas_files, ai_answer)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(now, row.page, row.section, row.section_title, row.kind, row.author, row.body, row.nas_files, row.ai_answer).run();
+    `INSERT INTO lab_feedback (created_at, page, section, section_title, kind, author, body, nas_files, ai_answer, email)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(now, row.page, row.section, row.section_title, row.kind, row.author, row.body, row.nas_files, row.ai_answer, email || null).run();
   const id = ins.meta.last_row_id;
   const photos = [];
   for (const [i, f] of files.entries()) {
@@ -128,12 +182,13 @@ async function create(request, env, ctx) {
   return json({ ok: true, id, photos: photos.length });
 }
 
-async function reply(request, env, role) {
+async function reply(request, env, role, ctx) {
   const b = await request.json().catch(() => null);
   const id = Number(b?.id);
   const body = clip(b?.body, 4000);
   if (!Number.isInteger(id) || !body) return fail(400, "bad_reply", "請寫下回覆內容。");
-  const row = await env.CLASS_DB.prepare("SELECT id FROM lab_feedback WHERE id = ?").bind(id).first();
+  const row = await env.CLASS_DB.prepare(
+    "SELECT id, page, section, section_title, kind, author, body, email FROM lab_feedback WHERE id = ?").bind(id).first();
   if (!row) return fail(404, "not_found", "找不到這一則。");
   const author = role === "admin" ? (b.author === "assistant" ? "assistant" : "teacher") : "student";
   await env.CLASS_DB.prepare("INSERT INTO lab_feedback_replies (feedback_id, created_at, author, body) VALUES (?, ?, ?, ?)")
@@ -141,7 +196,10 @@ async function reply(request, env, role) {
   // 老師或助理回覆後標成已回覆；學生再追問就重新打開
   const status = role === "admin" ? (["open", "answered", "closed"].includes(b.status) ? b.status : "answered") : "open";
   await env.CLASS_DB.prepare("UPDATE lab_feedback SET status = ? WHERE id = ?").bind(status, id).run();
-  return json({ ok: true, status });
+  if (role !== "admin") { notifyFollowUp(ctx, env, row, body); return json({ ok: true, status }); }
+  // 管理端可以帶 notify: false 不寄信（例如只是補記一筆）
+  const mail = b.notify === false ? { mailed: false, why: "這次指定不寄信" } : await notifyStudent(env, row, author, body);
+  return json({ ok: true, status, ...mail });
 }
 
 async function setStatus(request, env) {
@@ -169,7 +227,7 @@ export async function handleLabApi(request, env, url, ctx) {
   try {
     if (path === "/feedback" && method === "GET") return await list(env, url, role);
     if (path === "/feedback" && method === "POST") return await create(request, env, ctx);
-    if (path === "/reply" && method === "POST") return await reply(request, env, role);
+    if (path === "/reply" && method === "POST") return await reply(request, env, role, ctx);
     if (path === "/photo" && method === "GET") return await photo(env, url);
     if (path === "/status" && method === "POST" && role === "admin") return await setStatus(request, env);
   } catch (e) {

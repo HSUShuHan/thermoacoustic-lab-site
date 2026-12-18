@@ -179,6 +179,7 @@ LAB_FEEDBACK_TOKEN=<學生 token> node scripts/protect-html.mjs <單檔 html> --
 - API 在 `worker/lab/feedback.mjs`（`/api/lab/*`）；文字存 D1 的 `lab_feedback`、`lab_feedback_replies`（migration 0018），照片存 R2（鍵 `labfb/<id>/<n>`）。新的提問與回報會用課堂系統連接的 Gmail 寄通知給老師。
 - 帶 `--lab-feedback` 的頁面，密碼頁是中文，「記住密碼」預設打勾：所有 lab 頁面共用 `.staticrypt.json` 的 salt，同一個瀏覽器輸入一次，180 天內開其他 lab 頁不必再輸入。清單頁（`--lab-admin`）不預設打勾，因為密碼不同。
 - 要學生在某個地方拍照上傳：在來源頁那個元素加屬性 `data-lfb-photo="<照片說明>"`。回饋區會在它後面加「上傳這張照片」按鈕，按下去打開「新增」、類型選「完成一步」、內容帶一行「照片：<說明>」；之後同一頁有帶這一行且附照片的回饋時，按鈕變成「已上傳 n 張」。
+- 通知信（課堂系統連接的 Gmail）：新的提問與回報、學生的追問寄給老師；老師或助理回覆時寄給學生。學生的信箱取自表單的「信箱」欄，沒填就用姓名查 D1 的 `lab_members`（migration 0020）。成員名單不進 repo：`npx wrangler d1 execute thermoacoustic-class --remote --command "INSERT INTO lab_members (email, name, added_at) VALUES (...)"`。`POST /api/lab/reply` 的回應會帶 `mailed` 與沒寄出的原因；帶 `notify: false` 就不寄。
 - 大型量測資料不走這裡，照舊放 NAS。
 
 ### 「Join Us 頁的 FAQ 加一條：問題 X / 回答 Y」
