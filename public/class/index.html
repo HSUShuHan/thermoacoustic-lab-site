@@ -509,7 +509,7 @@ async function load() {
   $("#logout").onclick = async () => { await api("/auth/logout", {}); location.href = "/class/"; };
   const app = $("#app");
   app.classList.remove("hidden");
-  app.innerHTML = `<div id="quizcard"></div><div id="rollcall"></div><h1>${L("實驗作業選題", "Lab Assignment Topics")}</h1><p class="sub">${L(`${esc(state.name)}，你好。`, `Hello, ${esc(state.name)}.`)}</p>` + state.courses.map(renderCourse).join("");
+  app.innerHTML = `<div id="quizcard"></div><div id="rollcall"></div><h1>${L("實驗作業選題", "Lab Assignment Topics")}</h1><p class="sub">${L(`${esc(state.name)}，你好。`, `Hello, ${esc(state.name)}.`)} <a href="/class/record">${L("我的課堂紀錄（作答與點名）", "My class record (answers and attendance)")}</a></p>` + state.courses.map(renderCourse).join("");
   loadRollCall();
   loadQuiz();
 }

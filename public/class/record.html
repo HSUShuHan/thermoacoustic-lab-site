@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>我的課堂紀錄｜熱聲實驗室課堂系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@600&display=swap">
+<link rel="stylesheet" href="/class/class.css">
+<script src="/class/i18n.js"></script>
+<style>
+.stat b small { font-size: 15px; color: var(--gray-500); font-weight: 400; font-family: var(--font-sans); }
+.bar { position: relative; height: 10px; background: var(--gray-200); border-radius: 5px; margin: 16px 0 6px; }
+.bar i { display: block; height: 100%; border-radius: 5px; background: var(--brand-800); }
+.bar u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--accent-600); }
+.grp { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; color: var(--gray-500); letter-spacing: .04em; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--gray-300); }
+.grp span { font-weight: 400; letter-spacing: 0; font-family: var(--font-mono); }
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px; }
+.cell { border: 1px solid var(--gray-200); border-radius: 4px; padding: 5px 2px; text-align: center; font-size: 12px; line-height: 1.3; color: var(--gray-400); background: var(--gray-50); }
+.cell b { display: block; font-size: 15px; font-weight: 600; }
+.cell.y { color: var(--ok); background: var(--ok-bg); border-color: #bbf7d0; }
+.cell.miss { color: var(--accent-700); background: var(--accent-50); border-color: #fecaca; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 20px; }
+.rows li { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--gray-100); font-size: 14px; }
+.rows .mk { font-weight: 600; min-width: 1.2em; color: var(--gray-400); }
+.rows .y .mk { color: var(--ok); }
+.rows .n { color: var(--gray-400); }
+.rows .d { font-family: var(--font-mono); font-size: 12px; color: var(--gray-500); white-space: nowrap; }
+.rows .t { flex: 1; min-width: 0; }
+.rows .s { font-size: 12px; white-space: nowrap; }
+.peek { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="mark" href="/class/"><span class="l-zh">熱聲實驗室 · 課堂系統</span><span class="l-en">Thermoacoustic Lab · Class Portal</span></a>
+  <div class="who" id="who"></div>
+</div></header>
+
+<main class="wrap">
+  <section id="guest" class="hidden">
+    <h1><span class="l-zh">我的課堂紀錄</span><span class="l-en">My Class Record</span></h1>
+    <p class="l-zh">用學校 Google 帳號 <b style="white-space:nowrap">t學號@ntut.org.tw</b> 登入後，可以看到自己這學期的課堂作答與點名紀錄。</p>
+    <p class="l-en">Sign in with your school Google account <b style="white-space:nowrap">t&lt;student ID&gt;@ntut.org.tw</b> to see your in-class answers and attendance for this semester.</p>
+    <p><button class="btn lg" id="login"><span class="l-zh">使用學校 Google 帳號登入</span><span class="l-en">Sign in with school Google account</span></button></p>
+  </section>
+
+  <section id="app" class="hidden">
+    <h1><span class="l-zh">我的課堂紀錄</span><span class="l-en">My Class Record</span></h1>
+    <p class="sub" id="hello"></p>
+    <form id="peek" class="card peek hidden">
+      <label for="sid" class="muted small">老師預覽：輸入學號看該生的頁面</label>
+      <input id="sid" inputmode="numeric" pattern="[0-9]{9}" maxlength="9" placeholder="114300101" required>
+      <button class="btn sm" type="submit">查看</button>
+    </form>
+    <div id="out"></div>
+    <p class="small"><a href="/class/"><span class="l-zh">回課堂系統首頁</span><span class="l-en">Back to the class portal</span></a></p>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function api(path, body) {
+  const res = await fetch("/api/class" + path, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(trMsg(data.message) || L("發生錯誤，請再試一次。", "Something went wrong. Please try again.")), { status: res.status });
+  return data;
+}
+const COURSE_EN = { dynamics: "Dynamics", thermodynamics: "Thermodynamics" };
+const md = (d) => `${Number(d.slice(5, 7))}/${d.slice(8, 10)}`;
+const KIND = { photo: ["拍照", "photo"], text: ["文字", "text"], choice: ["選擇", "choice"] };
+const count = (a) => a.filter((x) => x.ok).length;
+const row = (a) => `<li class="${a.ok ? "y" : "n"}"><span class="mk">${a.ok ? "✓" : "–"}</span>${a.d ? `<span class="d">${md(a.d)}</span>` : ""}<span class="t">${esc(a.t)}</span><span class="s">${a.ok ? L("有作答", "answered") : L("未作答", "no answer")}</span></li>`;
+
+function renderCourse(c) {
+  const done = count(c.answers), total = c.answers.length;
+  const here = count(c.days);
+  const zq = c.answers.filter((a) => a.g === "zuvio" && a.k === "quiz");
+  const zs = c.answers.filter((a) => a.g === "zuvio" && a.k !== "quiz");
+  const cs = c.answers.filter((a) => a.g === "class");
+  const left = Math.max(0, c.need - done);
+  const grp = (zh, en, list) => `<div class="grp">${L(zh, en)}<span>${count(list)}／${list.length}</span></div>`;
+  return `<h2>${esc(L(c.name, COURSE_EN[c.slug] ?? c.name))} <span class="muted" style="font-family:var(--font-sans);font-weight:400">${esc(c.semester)}</span></h2>
+  <div class="stats">
+    <div class="stat"><b>${done}<small>／${total}</small></b><span>${L("課堂作答次數", "In-class answers")}</span></div>
+    <div class="stat"><b>${c.score}</b><span>${L(`平時成績（佔學期總成績 ${c.weight}%）`, `In-class score (${c.weight}% of the course grade)`)}</span></div>
+    <div class="stat"><b>${here}<small>／${c.days.length}</small></b><span>${L("點名出席天數", "Days present at roll call")}</span></div>
+  </div>
+  <div class="bar" role="img" aria-label="${L(`作答 ${done} 次，滿分門檻 ${c.need} 次`, `${done} answers; ${c.need} needed for full marks`)}"><i style="width:${(100 * done / total).toFixed(1)}%"></i><u style="left:${(100 * c.need / total).toFixed(1)}%"></u></div>
+  <p class="muted small" style="margin:0">${left
+    ? L(`作答滿 ${c.need} 次（紅線）平時成績就是 100 分，你還差 ${left} 次，目前按比例計算。有作答就算一次，不看對錯。`,
+        `${c.need} answers (red line) give an in-class score of 100. You are ${left} short, so the score is prorated. Any answer counts, right or wrong.`)
+    : L(`作答滿 ${c.need} 次（紅線）平時成績就是 100 分，你已經達到。有作答就算一次，不看對錯。`,
+        `${c.need} answers (red line) give an in-class score of 100, and you have reached it. Any answer counts, right or wrong.`)}</p>
+
+  <h3>${L("課堂作答", "In-class answers")}</h3>
+  ${zq.length ? grp("Zuvio 小考", "Zuvio quizzes", zq) + `<ul class="rows">${zq.map((a) => row(a)).join("")}</ul>` : ""}
+  ${zs.length ? grp("Zuvio 課堂提問（依出題順序）", "Zuvio in-class questions (in order asked)", zs) + `<div class="cells">${zs.map((a) =>
+    `<div class="cell${a.ok ? " y" : ""}" title="${L(a.ok ? "有作答" : "未作答", a.ok ? "answered" : "no answer")}"><b>${a.ok ? "✓" : "–"}</b>${a.n}・${L(...(KIND[a.k] ?? ["", ""]))}</div>`).join("")}</div>` : ""}
+  ${cs.length ? grp("課堂系統快問快答", "Class portal quizzes", cs) + `<ul class="rows">${cs.map((a) => row(a)).join("")}</ul>` : ""}
+
+  <h3>${L("點名", "Roll call")}</h3>
+  <div class="cells">${c.days.map((d) => `<div class="cell ${d.ok ? "y" : "miss"}"><b>${d.ok ? "✓" : "✗"}</b>${md(d.d)}<br>${d.ok ? L("到", "present") : L("未到", "absent")}</div>`).join("")}</div>
+  <p class="muted small">${L(`紀錄整理到 ${c.asof}。點名加分另外加在學期總成績上，期末考後公布。紀錄和你的印象不一樣的話，請直接找老師確認。`,
+    `Records are complete through ${c.asof}. The attendance bonus is added on top of the course grade and will be announced after the final exam. If anything here looks wrong, please check with the instructor.`)}</p>`;
+}
+
+async function load(sid) {
+  const out = $("#out");
+  let d;
+  try { d = await api("/record" + (sid ? `?sid=${encodeURIComponent(sid)}` : "")); } catch (e) {
+    out.innerHTML = `<div class="note warn">${esc(e.message)}</div>`;
+    return;
+  }
+  if (sid) $("#hello").textContent = d.name ? `${d.name} ${d.sid}` : `${sid}：沒有紀錄`;
+  out.innerHTML = d.courses.length ? d.courses.map(renderCourse).join("")
+    : sid === undefined ? `<div class="note">${L("這學期的課堂紀錄還沒有整理好，之後再回來看。", "This semester's class record is not ready yet. Please check back later.")}</div>` : "";
+}
+
+$("#login").onclick = () => { location.href = `/api/class/auth/login?next=${encodeURIComponent("/class/record")}`; };
+(async () => {
+  let me;
+  try { me = await api("/me"); } catch {
+    $("#guest").classList.remove("hidden");
+    return;
+  }
+  if (me.role === "classroom") { location.href = "/class/live.html"; return; }
+  $("#app").classList.remove("hidden");
+  if (me.role === "teacher") {
+    $("#who").textContent = me.email;
+    $("#hello").textContent = "老師預覽";
+    $("#peek").classList.remove("hidden");
+    $("#peek").onsubmit = (ev) => { ev.preventDefault(); load($("#sid").value.trim()); };
+    const q = new URLSearchParams(location.search).get("sid");
+    if (q) { $("#sid").value = q; load(q); }
+    return;
+  }
+  $("#who").innerHTML = `${esc(me.name)} ${esc(me.sid)}`;
+  $("#hello").textContent = L(`${me.name}，你好。這裡只有你自己看得到。`, `Hello, ${me.name}. Only you can see this page.`);
+  load();
+})();
+</script>
+</body>
+</html>
