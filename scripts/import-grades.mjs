@@ -5,6 +5,9 @@
 // 用法：npm run import:grades -- <web-export.json> --password <課程密碼>
 // 學號只保留末三碼（***127；由工具在匯出時遮蔽）；姓名、系級欄為選用（PI 2026-11-06 決定放姓名，頁面在課程密碼之後）。
 // 可加 --draft-out <path> 另存未加密的明細頁草稿到 repo 外供預覽。
+// 加 --draft-only 時只產生草稿：不寫 src/data/grades、不動 public/（還不想上線時用）。
+// 欄位：daily 平時成績、mid 期中考、final 期末考、roll 點名加分、lab 實驗作業加分、total 學期總成績。
+// 發布包的 included 是已有分數的欄位；pending 是先留欄位、尚未公布的項目（表格顯示「—」）。
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
@@ -16,8 +19,10 @@ const pwIdx = args.indexOf("--password");
 const password = pwIdx >= 0 ? args[pwIdx + 1] : null;
 const doIdx = args.indexOf("--draft-out");
 const draftOut = doIdx >= 0 ? args[doIdx + 1] : null;
-const skip = new Set([pwIdx, pwIdx + 1, doIdx, doIdx + 1]);
-const input = args.filter((a, i) => !skip.has(i))[0];
+const draftOnly = args.includes("--draft-only");
+const skip = new Set();
+for (const i of [pwIdx, doIdx]) if (i >= 0) skip.add(i).add(i + 1);
+const input = args.filter((a, i) => !skip.has(i) && a !== "--draft-only")[0];
 
 if (!input) {
   console.error("用法：npm run import:grades -- <web-export.json> --password <課程密碼>");
@@ -46,7 +51,6 @@ const prefix = prefixMap[course.slug] ?? course.slug;
 const detailRel = `slides/${course.semester}/${prefix}-grades.html`;
 
 // 1) 課程頁資料：公開區塊只畫學期總成績的直條圖；期中、期末統計只放在加密明細頁
-mkdirSync(resolve(root, "src/data/grades"), { recursive: true });
 const pageData = {
   semester: course.semester,
   generated,
@@ -55,27 +59,51 @@ const pageData = {
   stats,
   detail: `/${detailRel}`,
 };
-writeFileSync(
-  resolve(root, `src/data/grades/${course.slug}.json`),
-  JSON.stringify(pageData, null, 2),
-);
-console.log(`✓ src/data/grades/${course.slug}.json（${included.join("、") || "無項目"}）`);
+if (!draftOnly) {
+  mkdirSync(resolve(root, "src/data/grades"), { recursive: true });
+  writeFileSync(
+    resolve(root, `src/data/grades/${course.slug}.json`),
+    JSON.stringify(pageData, null, 2),
+  );
+  console.log(`✓ src/data/grades/${course.slug}.json（${included.join("、") || "無項目"}）`);
+}
 
 // 2) 明細頁
-const label = { mid: "期中考", final: "期末考", total: "學期總成績" };
-const cols = included;
+const label = { daily: "平時成績", mid: "期中考", final: "期末考", roll: "點名加分", lab: "實驗作業加分", total: "學期總成績" };
+const order = ["daily", "mid", "final", "roll", "lab", "total"];
+const pending = (data.pending ?? []).filter((k) => !included.includes(k));
+const cols = order.filter((k) => included.includes(k) || pending.includes(k));
+// 外加項目（加在學期總成績上）不畫直條圖、不標不及格
+const bonus = new Set(["roll", "lab"]);
+const statCols = included.filter((k) => !bonus.has(k) && stats[k]);
 const hasName = rows.some((r) => r.name);
 const hasKlass = rows.some((r) => r.klass);
 // 選課狀態（status：修課中／撤選／旁聽）；撤選者列出但不計入統計
 const hasStatus = rows.some((r) => r.status);
 // 醒目提示：各次考試佔學期總成績的比重（course.weights = { mid: 35, final: 35 }）
 const weights = course.weights ?? {};
-const calloutHtml = cols
-  .filter((k) => weights[k])
-  .map((k) => `<div class="callout">${label[k]}佔學期總成績 <b>${weights[k]}%</b></div>`)
-  .join("\n");
+const hasBonus = cols.some((k) => bonus.has(k));
+const calloutHtml = weights.daily
+  ? `<div class="callout sum">學期總成績 ＝ ${["daily", "mid", "final"]
+      .filter((k) => weights[k])
+      .map((k) => `${label[k]} <b>${weights[k]}%</b>`)
+      .join(" ＋ ")}${hasBonus ? `<span>${cols.filter((k) => bonus.has(k)).map((k) => label[k]).join("、")}另外加在學期總成績上（上限 100 分）。</span>` : ""}</div>`
+  : cols
+      .filter((k) => weights[k])
+      .map((k) => `<div class="callout">${label[k]}佔學期總成績 <b>${weights[k]}%</b></div>`)
+      .join("\n");
+const sub = (k) => (bonus.has(k) ? "外加" : k === "total" ? "上限 100" : weights[k] ? `${weights[k]}%` : "");
+const absentIn = (r, k) => (k === "mid" && r.absent) || r[`absent_${k}`];
+const cell = (r, k) => {
+  if (pending.includes(k)) return `<td class="p">—</td>`;
+  const v = r[k];
+  if (v === null || v === undefined) return absentIn(r, k) ? `<td class="a">缺考</td>` : `<td>—</td>`;
+  if (bonus.has(k)) return `<td>${v > 0 ? "+" : ""}${v}</td>`;
+  const extra = k === "daily" && r.dailyN !== undefined ? `<small>作答 ${r.dailyN} 次</small>` : "";
+  return `<td${v < 60 ? ' class="f"' : ""}>${v}${extra}</td>`;
+};
 const binLabels = ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90"];
-const histHtml = cols
+const histHtml = statCols
   .map((k) => {
     const a = stats[k];
     const max = Math.max(...a.bins, 1);
@@ -97,9 +125,7 @@ const rowsHtml = rows
   .sort((a, b) => (/^旁聽/.test(a.id) ? 1 : 0) - (/^旁聽/.test(b.id) ? 1 : 0) || (a.seq ?? 0) - (b.seq ?? 0) || String(a.id).localeCompare(String(b.id)))
   .map(
     (r) =>
-      `<tr${r.status === "撤選" ? ' class="w"' : ""}><td>${r.id}</td>${hasName ? `<td>${r.name ?? ""}</td>` : ""}${hasKlass ? `<td>${r.klass ?? ""}</td>` : ""}${hasStatus ? `<td>${r.status ?? ""}</td>` : ""}${cols
-        .map((k) => `<td${r[k] !== null && r[k] !== undefined && r[k] < 60 ? ' class="f"' : r.absent ? ' class="a"' : ""}>${r[k] ?? (r.absent ? "缺考" : "—")}</td>`)
-        .join("")}</tr>`,
+      `<tr${r.status === "撤選" ? ' class="w"' : ""}><td>${r.id}</td>${hasName ? `<td>${r.name ?? ""}</td>` : ""}${hasKlass ? `<td>${r.klass ?? ""}</td>` : ""}${hasStatus ? `<td>${r.status ?? ""}</td>` : ""}${cols.map((k) => cell(r, k)).join("")}</tr>`,
   )
   .join("\n");
 const html = `<!DOCTYPE html>
@@ -108,7 +134,7 @@ const html = `<!DOCTYPE html>
 <meta name="robots" content="noindex, nofollow">
 <title>${course.name ?? course.slug} 成績（${course.semester}）</title>
 <style>
-body{font-family:Inter,"Noto Sans TC",system-ui,sans-serif;color:#374151;max-width:640px;margin:0 auto;padding:24px 16px}
+body{font-family:Inter,"Noto Sans TC",system-ui,sans-serif;color:#374151;max-width:${cols.length > 3 ? 920 : 640}px;margin:0 auto;padding:24px 16px}
 h1{color:#1e3a5f;font-size:22px}h1 small{color:#6b7280;font-weight:400;font-size:14px}
 .rule{height:2px;width:48px;background:#dc2626;margin:8px 0 16px}
 p.meta{font-size:13px;color:#6b7280}
@@ -128,6 +154,12 @@ tr.w td{color:#9ca3af;background:#f9fafb;font-weight:400}
 p.note{font-size:12px;color:#6b7280;margin:4px 0 0}
 .callout{margin:16px 0 4px;padding:14px 18px;border-left:6px solid #dc2626;background:#fff7ed;color:#1e3a5f;font-size:22px;font-weight:700;letter-spacing:.02em}
 .callout b{color:#dc2626;font-size:34px;line-height:1}
+.callout.sum{font-size:18px;line-height:1.5}.callout.sum b{font-size:26px}
+.callout.sum span{display:block;margin-top:6px;font-size:13px;font-weight:400;color:#6b7280;letter-spacing:0}
+.tw{overflow-x:auto}.tw table{min-width:${cols.length > 3 ? 720 : 0}px}
+th small,td small{display:block;font-size:11px;font-weight:400;color:#6b7280;white-space:nowrap}
+td small{color:#9ca3af}th,td{white-space:nowrap}
+td.p{color:#cbd5e1}
 </style></head><body>
 <h1>${course.name ?? course.slug} <small>${course.semester} ${course.klass ?? ""}</small></h1>
 <div class="rule"></div>
@@ -137,10 +169,12 @@ ${calloutHtml}
 ${histHtml}
 </div>
 <p class="note">橫軸為分數級距（每 10 分一組，90 含以上）；淺色為不及格級距，柱上數字為人數。對照自己的分數，可知在全班的位置。表中不及格分數以紅底標示；缺考者列出但不計入統計。${rows.some((r) => r.status === "撤選") ? "撤選者以灰字列出，不計入統計。" : ""}${rows.some((r) => /^旁聽/.test(r.id)) ? "旁聽生列於表末，不計入統計。" : ""}</p>
-<table><thead><tr><th>學號</th>${hasName ? "<th>姓名</th>" : ""}${hasKlass ? "<th>系級</th>" : ""}${hasStatus ? "<th>選課狀態</th>" : ""}${cols.map((k) => `<th>${label[k]}</th>`).join("")}</tr></thead>
+${(data.notes ?? []).map((n) => `<p class="note">${n}</p>`).join("\n")}
+${pending.length ? `<p class="note">${pending.map((k) => label[k]).join("、")}尚未公布，欄位先留著。</p>` : ""}
+<div class="tw"><table><thead><tr><th>學號</th>${hasName ? "<th>姓名</th>" : ""}${hasKlass ? "<th>系級</th>" : ""}${hasStatus ? "<th>選課狀態</th>" : ""}${cols.map((k) => `<th>${label[k]}${sub(k) ? `<small>${sub(k)}</small>` : ""}</th>`).join("")}</tr></thead>
 <tbody>
 ${rowsHtml}
-</tbody></table>
+</tbody></table></div>
 </body></html>`;
 
 const tmpDir = resolve(root, ".grades-tmp");
@@ -152,6 +186,11 @@ if (draftOut) {
   console.log(`✓ 未加密草稿另存 ${resolve(draftOut)}（勿放進 repo）`);
 }
 
+if (draftOnly) {
+  rmSync(tmpDir, { recursive: true, force: true });
+  console.log("只產生草稿（--draft-only）：沒有寫入 src/data/grades，也沒有發布明細頁。");
+  process.exit(0);
+}
 if (!password) {
   console.error(`✗ 未提供 --password，不會發布明細頁（草稿在 ${tmpFile}，勿直接放入 public/）。`);
   process.exit(1);
