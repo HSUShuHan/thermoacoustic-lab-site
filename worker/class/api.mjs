@@ -578,6 +578,47 @@ async function classroomLogout(env, user, body) {
   return json({ ok: true, count: res.meta.changes });
 }
 
+// ---------- 我的課堂紀錄 ----------
+
+// 學期課堂作答與點名統計（records，由 scripts/class-records.mjs 匯入）。
+// 學生只看得到自己的；老師不帶 sid 時拿到各課名單與摘要，用 ?sid= 預覽任一位；教室電腦會投影，不給看。
+async function record(env, user, url) {
+  if (user.role === "classroom") return fail(403, "forbidden", "教室電腦不能看個人紀錄。");
+  const sid = user.role === "teacher" ? url.searchParams.get("sid") : user.sid;
+  if (!sid) {
+    const { results } = await env.CLASS_DB.prepare(
+      `SELECT x.course, x.sid, x.data, c.name AS course_name, r.name, r.klass
+         FROM records x JOIN courses c ON c.slug = x.course
+         JOIN roster r ON r.course = x.course AND r.sid = x.sid
+        WHERE r.status = 'active' ORDER BY x.course, x.sid`,
+    ).all();
+    const count = (a) => a.filter((v) => v.ok).length;
+    return json({
+      sid: null,
+      name: null,
+      courses: [],
+      roster: results.map((r) => {
+        const d = JSON.parse(r.data);
+        const qs = d.answers.flatMap((a) => a.qs ?? []);
+        return { course: r.course, courseName: r.course_name, sid: r.sid, name: r.name, klass: r.klass,
+          done: count(d.answers), total: d.answers.length, score: d.score, here: count(d.days), days: d.days.length,
+          right: qs.filter((q) => q.s === "ok").length, graded: qs.filter((q) => q.s === "ok" || q.s === "x").length };
+      }),
+    });
+  }
+  const { results } = await env.CLASS_DB.prepare(
+    `SELECT x.course, x.data, x.updated, c.name AS course_name, c.semester, r.name
+       FROM records x JOIN courses c ON c.slug = x.course
+       JOIN roster r ON r.course = x.course AND r.sid = x.sid
+      WHERE x.sid = ? AND r.status = 'active' ORDER BY x.course`,
+  ).bind(sid).all();
+  return json({
+    sid,
+    name: results[0]?.name ?? null,
+    courses: results.map((r) => ({ slug: r.course, name: r.course_name, semester: r.semester, updated: r.updated, ...JSON.parse(r.data) })),
+  });
+}
+
 // ---------- 路由 ----------
 
 export async function handleClassApi(request, env, url, ctx) {
@@ -603,6 +644,7 @@ export async function handleClassApi(request, env, url, ctx) {
 
   const body = method === "POST" ? await request.json().catch(() => null) : null;
   if (path === "/me" && method === "GET") return me(env, user);
+  if (path === "/record" && method === "GET") return record(env, user, url);
   if (path.startsWith("/attend/") || path.startsWith("/rooms/")) {
     const res = await handleAttend(request, env, url, user, body, path);
     if (res) return res;
