@@ -196,3 +196,6 @@ export async function handleMail(request, env, url, user, body, path) {
   }
   return null;
 }
+
+// 實驗室回饋區（worker/lab/feedback.mjs）的通知信也用同一個寄信函式
+export { send as sendMail };

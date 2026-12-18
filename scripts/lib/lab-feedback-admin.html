@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>實驗室回饋區：老師的清單</title>
+<!-- 老師看全部回饋、回覆、改狀態的頁面。__LAB_ADMIN_TOKEN__ 由 scripts/protect-html.mjs --lab-admin 代換，
+     只存在加密後的頁面裡。API 見 worker/lab/feedback.mjs。 -->
+<style>
+:root{--bg:#f9fafb;--card:#fff;--fg:#1f2937;--muted:#6b7280;--line:#d1d5db;--accent:#1e3a5f;--teacher:#fef3c7;--ai:#eef2ff;--soft:#f3f4f6}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111827;--fg:#e5e7eb;--muted:#9ca3af;--line:#374151;--accent:#93c5fd;--teacher:#4a3c12;--ai:#1e1b4b;--soft:#1f2937}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,"Noto Sans TC",system-ui,sans-serif;font-size:15px;line-height:1.6}
+main{max-width:860px;margin:0 auto;padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:22px;margin:0 0 4px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 16px}
+button{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);padding:6px 12px;cursor:pointer}
+button.on{border-color:var(--accent);font-weight:600}
+button.main{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.badge{border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;background:var(--soft);color:var(--fg)}
+.badge.report{background:#fee2e2;color:#991b1b}.badge.wait{background:#fef3c7;color:#92400e}.badge.done{background:#dcfce7;color:#166534}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px}
+.thumbs img{width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.reply{border-radius:8px;padding:6px 10px;margin-top:6px;background:var(--soft)}
+.reply.teacher{background:var(--teacher)}.reply.assistant{background:var(--ai)}
+.who{font-size:12px;font-weight:600;color:var(--muted)}
+textarea{width:100%;min-height:64px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+details{font-size:13px;color:var(--muted)}
+.muted{color:var(--muted);font-size:13px}
+.err{color:#dc2626}
+</style></head><body><main>
+<h1>實驗室回饋區</h1>
+<div class="muted">學生在量測須知與回饋頁送出的內容。黃底是老師的回覆，藍底是助理（AI）的回覆。</div>
+<div class="bar" id="bar"></div>
+<div id="list"></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var TOKEN = "__LAB_ADMIN_TOKEN__", API = "/api/lab";
+  var KIND = { question: "提問", report: "回報", done: "完成一步", note: "其他" };
+  var WHO = { teacher: "老師", assistant: "助理（AI）", student: "學生" };
+  var state = { items: [], filter: "open", err: "" };
+  function el(tag, attrs) {
+    var n = document.createElement(tag), i, k;
+    for (k in attrs || {}) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "class") n.className = attrs[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] != null) n.setAttribute(k, attrs[k]);
+    }
+    for (i = 2; i < arguments.length; i++) if (arguments[i] != null) n.append(arguments[i]);
+    return n;
+  }
+  function when(ms) {
+    var d = new Date(ms), p = function (x) { return String(x).padStart(2, "0"); };
+    return d.getFullYear() + "/" + (d.getMonth() + 1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function api(path, opt) {
+    opt = opt || {}; opt.headers = Object.assign({ "x-lab-token": TOKEN }, opt.headers || {});
+    return fetch(API + path, opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.message || "連線失敗（" + r.status + "）"); return d; });
+    });
+  }
+  function post(path, data) { return api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }); }
+  function load() {
+    return api("/feedback").then(function (d) { state.items = d.items || []; state.err = ""; }, function (e) { state.err = e.message; }).then(render);
+  }
+  function render() {
+    var typing = document.activeElement && document.activeElement.tagName === "TEXTAREA" && document.activeElement.value;
+    if (typing) return;
+    var bar = document.getElementById("bar"), list = document.getElementById("list");
+    var open = state.items.filter(function (x) { return x.status === "open"; }).length;
+    bar.replaceChildren(
+      el("button", { class: state.filter === "open" ? "on" : "", text: "等回覆（" + open + "）", onclick: function () { state.filter = "open"; render(); } }),
+      el("button", { class: state.filter === "all" ? "on" : "", text: "全部（" + state.items.length + "）", onclick: function () { state.filter = "all"; render(); } }),
+      el("button", { text: "重新整理", onclick: load }),
+      state.err ? el("span", { class: "err", text: state.err }) : null);
+    var items = state.items.filter(function (x) { return state.filter === "all" || x.status === "open"; });
+    list.replaceChildren();
+    if (!items.length) list.append(el("div", { class: "muted", text: state.filter === "open" ? "目前沒有等回覆的。" : "還沒有任何回饋。" }));
+    items.forEach(function (it) {
+      var card = el("div", { class: "card" });
+      card.append(el("div", { class: "meta" },
+        el("span", { class: "badge" + (it.kind === "report" ? " report" : ""), text: KIND[it.kind] || it.kind }),
+        el("span", { text: when(it.at) }), el("span", { text: it.author || "未署名" }),
+        el("a", { href: "/slides/lab/" + it.page + (it.section ? "#" + it.section : ""), target: "_blank", rel: "noopener", text: it.page + (it.sectionTitle ? "：" + it.sectionTitle : "") }),
+        el("span", { class: "badge " + (it.status === "open" ? "wait" : "done"), text: it.status === "open" ? "等回覆" : it.status === "closed" ? "已結束" : "已回覆" })));
+      card.append(el("div", { class: "text", text: it.body }));
+      if (it.photos.length) {
+        var th = el("div", { class: "thumbs" });
+        it.photos.forEach(function (p) {
+          var src = API + "/photo?id=" + it.id + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
+          th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: "照片 " + p.n, loading: "lazy" })));
+        });
+        card.append(th);
+      }
+      if (it.nas) card.append(el("details", {}, el("summary", { text: "NAS 檔名" }), el("div", { class: "text", text: it.nas })));
+      if (it.ai) card.append(el("details", { open: "" }, el("summary", { text: "學生照著做的 AI 回答" }), el("div", { class: "text", text: it.ai })));
+      it.replies.forEach(function (r) {
+        card.append(el("div", { class: "reply " + r.author }, el("div", { class: "who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), el("div", { class: "text", text: r.body })));
+      });
+      var ta = el("textarea", { placeholder: "以老師的身分回覆", maxlength: "4000" });
+      var send = el("button", { class: "main", text: "回覆", onclick: function () {
+        var body = ta.value.trim(); if (!body) return;
+        send.disabled = true;
+        post("/reply", { id: it.id, body: body, author: "teacher" }).then(function () { ta.value = ""; return load(); }, function (e) { send.disabled = false; state.err = e.message; ta.blur(); render(); });
+      } });
+      var flip = el("button", { text: it.status === "closed" ? "重新打開" : "標為已結束", onclick: function () {
+        post("/status", { id: it.id, status: it.status === "closed" ? "open" : "closed" }).then(load);
+      } });
+      card.append(ta, el("div", { class: "bar", style: "margin:8px 0 0" }, send, flip));
+      list.append(card);
+    });
+  }
+  load();
+  setInterval(function () { if (document.visibilityState === "visible") load(); }, 60000);
+})();
+</script>
+</body></html>

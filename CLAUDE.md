@@ -164,6 +164,21 @@ npm run import:bib       # 從 publications.bib 重新產生論文 mdx（見下�
 
 成績明細頁很小（約 50 KB），仍由 `import:grades` 直接以 staticrypt 加密。三者共用 `.staticrypt.json` 的 salt，「記住我」才能跨頁通行，不要刪。
 
+### 「更新實驗室內部文件」（量測須知、給學生的回饋頁）與回饋區
+
+實驗室內部文件放 `public/slides/lab/`，以實驗室密碼加密（repo 是公開的，明文不能進來）：
+
+```bash
+LAB_FEEDBACK_TOKEN=<學生 token> node scripts/protect-html.mjs <單檔 html> --out <代號> --semester lab \
+  --password <實驗室密碼> --page-title "熱聲實驗室 內部文件" --instructions "請輸入實驗室密碼" --lab-feedback <代號>
+```
+
+- `--lab-feedback <代號>` 在加密前把回饋區（`scripts/lib/lab-feedback-widget.html`）插進頁面最後：右下角「回饋／提問」可打字、傳照片、看回覆；每一節標題下有「回報這一節」與「複製給 AI」。代號就是網址最後一段，也是資料庫裡的頁面代號。
+- 老師的清單頁 `/slides/lab/feedback-admin`（來源 `scripts/lib/lab-feedback-admin.html`）：改用 `--lab-admin`、環境變數 `LAB_FEEDBACK_ADMIN_TOKEN`，密碼另設。
+- 兩把 token 與清單頁密碼存在本機 `~/.config/thermoacoustic-lab/feedback.json`，**不進 repo**；`worker/lab/feedback.mjs` 只存它們的 SHA-256。要換 token：產生新的、改 worker 裡的兩個雜湊常數、所有 lab 頁面重新加密。
+- API 在 `worker/lab/feedback.mjs`（`/api/lab/*`）；文字存 D1 的 `lab_feedback`、`lab_feedback_replies`（migration 0018），照片存 R2（鍵 `labfb/<id>/<n>`）。新的提問與回報會用課堂系統連接的 Gmail 寄通知給老師。
+- 大型量測資料不走這裡，照舊放 NAS。
+
 ### 「Join Us 頁的 FAQ 加一條：問題 X / 回答 Y」
 
 1. 找 `src/pages/join-us.astro` 中 FAQ 區塊

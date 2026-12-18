@@ -1,0 +1,395 @@
+<!-- 實驗室內部文件的回饋區（scripts/protect-html.mjs --lab-feedback <代號> 在加密前插進頁面最後）。
+     __LAB_TOKEN__ 與 __LAB_PAGE__ 由腳本代換；token 只存在加密後的頁面裡，不進 repo。API 見 worker/lab/feedback.mjs。 -->
+<style>
+#lfb-root{--lfb-bg:#ffffff;--lfb-fg:#1f2937;--lfb-muted:#6b7280;--lfb-line:#d1d5db;--lfb-soft:#f3f4f6;--lfb-accent:#1e3a5f;--lfb-accent-fg:#ffffff;--lfb-warn:#b45309;--lfb-ok:#166534;--lfb-ai:#eef2ff;--lfb-teacher:#fef3c7;
+  font-family:Inter,"Noto Sans TC",system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.55;color:var(--lfb-fg)}
+@media (prefers-color-scheme:dark){#lfb-root{--lfb-bg:#111827;--lfb-fg:#e5e7eb;--lfb-muted:#9ca3af;--lfb-line:#374151;--lfb-soft:#1f2937;--lfb-accent:#93c5fd;--lfb-accent-fg:#0b1220;--lfb-warn:#fbbf24;--lfb-ok:#86efac;--lfb-ai:#1e1b4b;--lfb-teacher:#4a3c12}}
+#lfb-root *{box-sizing:border-box}
+#lfb-fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:2147483000;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:600;background:var(--lfb-accent);color:var(--lfb-accent-fg);box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+#lfb-fab .lfb-dot{display:inline-block;min-width:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;line-height:20px;text-align:center}
+#lfb-panel{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(72px,calc(env(safe-area-inset-bottom,0px) + 72px));z-index:2147483001;width:min(420px,calc(100vw - 32px));max-height:min(80vh,760px);display:flex;flex-direction:column;background:var(--lfb-bg);border:1px solid var(--lfb-line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden}
+@media (max-width:560px){#lfb-panel{right:0;left:0;bottom:0;width:100%;max-height:88vh;border-radius:14px 14px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}}
+#lfb-panel[hidden]{display:none}
+.lfb-head{display:flex;align-items:center;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--lfb-line)}
+.lfb-tab{border:0;background:none;font:inherit;color:var(--lfb-muted);padding:8px 12px;border-bottom:3px solid transparent;cursor:pointer}
+.lfb-tab[aria-selected=true]{color:var(--lfb-fg);font-weight:600;border-bottom-color:var(--lfb-accent)}
+.lfb-x{margin-left:auto;border:0;background:none;font-size:22px;line-height:1;padding:6px 10px;color:var(--lfb-muted);cursor:pointer}
+.lfb-body{padding:12px 14px 16px;overflow-y:auto;min-height:0}
+.lfb-body label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+.lfb-body .lfb-hint{font-weight:400;color:var(--lfb-muted);font-size:13px}
+.lfb-body input[type=text],.lfb-body textarea{width:100%;font:inherit;color:inherit;background:var(--lfb-bg);border:1px solid var(--lfb-line);border-radius:8px;padding:8px 10px}
+.lfb-body textarea{min-height:96px;resize:vertical}
+.lfb-kinds{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lfb-kinds label{margin:0;font-weight:400;border:1px solid var(--lfb-line);border-radius:8px;padding:8px 10px;cursor:pointer}
+.lfb-kinds input{margin-right:6px}
+.lfb-kinds label:has(input:checked){border-color:var(--lfb-accent);background:var(--lfb-soft);font-weight:600}
+.lfb-where{background:var(--lfb-soft);border-radius:8px;padding:6px 10px;font-size:14px}
+.lfb-where button{border:0;background:none;color:var(--lfb-muted);font:inherit;text-decoration:underline;cursor:pointer;padding:0;margin-left:6px}
+.lfb-thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.lfb-thumbs img{width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--lfb-line)}
+.lfb-thumbs .lfb-rm{position:relative}
+.lfb-thumbs .lfb-rm button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#dc2626;color:#fff;font-size:14px;line-height:1;cursor:pointer}
+.lfb-btn{border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;background:var(--lfb-accent);color:var(--lfb-accent-fg);cursor:pointer}
+.lfb-btn[disabled]{opacity:.55;cursor:default}
+.lfb-btn2{border:1px solid var(--lfb-line);border-radius:8px;padding:7px 12px;font:inherit;background:var(--lfb-bg);color:var(--lfb-fg);cursor:pointer}
+.lfb-msg{margin-top:10px;font-size:14px}
+.lfb-msg.err{color:#dc2626}.lfb-msg.ok{color:var(--lfb-ok)}
+.lfb-card{border:1px solid var(--lfb-line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.lfb-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--lfb-muted)}
+.lfb-badge{border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;background:var(--lfb-soft);color:var(--lfb-fg)}
+.lfb-badge.report{background:#fee2e2;color:#991b1b}.lfb-badge.wait{background:#fef3c7;color:#92400e}.lfb-badge.done{background:#dcfce7;color:#166534}
+.lfb-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.lfb-reply{border-radius:8px;padding:6px 10px;margin-top:6px;background:var(--lfb-soft)}
+.lfb-reply.teacher{background:var(--lfb-teacher)}.lfb-reply.assistant{background:var(--lfb-ai)}
+.lfb-reply .lfb-who{font-size:12px;font-weight:600;color:var(--lfb-muted)}
+.lfb-card details{font-size:13px;color:var(--lfb-muted);margin-top:4px}
+.lfb-follow{display:flex;gap:6px;margin-top:8px}
+.lfb-follow textarea{min-height:40px;height:40px;flex:1}
+.lfb-tools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px;font-family:Inter,"Noto Sans TC",system-ui,sans-serif}
+.lfb-tools button{border:1px solid #9ca3af;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:400;padding:2px 10px;cursor:pointer;opacity:.8}
+.lfb-tools button:hover{opacity:1}
+.lfb-extract{position:absolute;left:-99999px;top:0;width:640px}
+@media print{#lfb-root,.lfb-tools{display:none!important}}
+</style>
+<div id="lfb-root"></div>
+<script>
+(function () {
+  "use strict";
+  var TOKEN = "__LAB_TOKEN__", PAGE = "__LAB_PAGE__", API = "/api/lab";
+  var KIND = { question: "提問", report: "回報", done: "完成一步", note: "其他" };
+  var KIND_HINT = {
+    question: "看不懂、想確認做法",
+    report: "停下來，等老師回覆再繼續",
+    done: "做完一步，附上照片或檔名",
+    note: "其他想說的",
+  };
+  var WHO = { teacher: "老師", assistant: "助理（AI）", student: "我" };
+  // 貼給 AI 之前固定帶的規則：AI 不知道實驗室儀器的實際狀況，步驟一律以須知為準
+  var PREFACE = [
+    "以下是國立臺北科技大學熱聲實驗室的量測須知內容。我是照這份須知做實驗的學生，請依下列規則回答：",
+    "1. 步驟、數值、接線都以須知原文為準，不要自行更改，也不要補上須知沒有寫的操作。",
+    "2. 你不知道實驗室儀器的實際狀況。不確定的地方，或你的建議和須知不一致時，請直接告訴我「這一點請回報老師」。",
+    "3. 用繁體中文回答，儀器與軟體的名稱保留英文原文。",
+    "4. 我問「為什麼這樣做」時可以解釋原理；我問「能不能改做法」時，請要我回報老師。",
+  ].join("\n");
+
+  var root = document.getElementById("lfb-root");
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = "1";
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  function el(tag, attrs) {
+    var n = document.createElement(tag), i, k;
+    for (k in attrs || {}) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "class") n.className = attrs[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] != null) n.setAttribute(k, attrs[k] === true ? "" : attrs[k]);
+    }
+    for (i = 2; i < arguments.length; i++) if (arguments[i] != null) n.append(arguments[i]);
+    return n;
+  }
+  function when(ms) {
+    var d = new Date(ms), p = function (x) { return String(x).padStart(2, "0"); };
+    return (d.getMonth() + 1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function api(path, opt) {
+    opt = opt || {};
+    opt.headers = Object.assign({ "x-lab-token": TOKEN }, opt.headers || {});
+    return fetch(API + path, opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error(d.message || "連線失敗（" + r.status + "）");
+        return d;
+      });
+    });
+  }
+
+  // ---------- 取出一節的文字（給 AI 用）：數學式換回 LaTeX，圖換成說明 ----------
+  function texMap() {
+    var map = new Map();
+    try {
+      var list = window.MathJax.startup.document.math, it = list[Symbol.iterator](), s;
+      while (!(s = it.next()).done) {
+        var m = s.value;
+        if (m.typesetRoot) map.set(m.typesetRoot, (m.display ? "$$" : "$") + m.math + (m.display ? "$$" : "$"));
+      }
+    } catch (e) {}
+    return map;
+  }
+  function extract(nodes) {
+    var map = texMap(), live = [];
+    nodes.forEach(function (n) {
+      if (n.nodeType !== 1) return;
+      if (n.matches("mjx-container")) live.push(n);
+      n.querySelectorAll("mjx-container").forEach(function (x) { live.push(x); });
+    });
+    live.forEach(function (x, i) { x.setAttribute("data-lfb-m", i); });
+    var box = el("div", { class: "lfb-extract" });
+    nodes.forEach(function (n) { box.appendChild(n.cloneNode(true)); });
+    live.forEach(function (x) { x.removeAttribute("data-lfb-m"); });
+    box.querySelectorAll("[data-lfb-m]").forEach(function (c) {
+      c.replaceWith(document.createTextNode(map.get(live[+c.getAttribute("data-lfb-m")]) || "［數學式］"));
+    });
+    box.querySelectorAll(".lfb-tools, script, style").forEach(function (x) { x.remove(); });
+    box.querySelectorAll("svg, img").forEach(function (x) {
+      var alt = x.getAttribute("aria-label") || x.getAttribute("alt") || "";
+      x.replaceWith(document.createTextNode(alt ? "［圖：" + alt + "］" : "［圖］"));
+    });
+    box.querySelectorAll("details").forEach(function (d) { d.open = true; });
+    document.body.appendChild(box);
+    var text = box.innerText.replace(/ /g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    box.remove();
+    return text;
+  }
+  function nodesOf(h) {
+    var sec = h.closest("section");
+    if (h.tagName === "H2" && sec) return [sec];
+    var out = [h], n = h.nextElementSibling;
+    while (n && !/^H[1-3]$/.test(n.tagName)) { out.push(n); n = n.nextElementSibling; }
+    return out;
+  }
+  function titleOf(h) {
+    var c = h.cloneNode(true);
+    c.querySelectorAll(".lfb-tools, .tag-new").forEach(function (x) { x.remove(); });
+    return c.textContent.replace(/\s+/g, " ").trim();
+  }
+  function rulesText() {
+    var r = document.getElementById("rules");
+    return r ? extract([r]) : "";
+  }
+  function forAI(title, text) {
+    var rules = rulesText(), parts = [PREFACE];
+    if (rules && text.indexOf(rules) < 0) parts.push("【一定要守的規則（須知原文）】\n" + rules);
+    parts.push("【我要問的這一節：" + title + "】\n" + text);
+    parts.push("【我的問題】\n（請在這裡寫下你的問題）");
+    return parts.join("\n\n");
+  }
+  function copy(text, btn) {
+    var done = function (ok) {
+      var old = btn.textContent;
+      btn.textContent = ok ? "已複製，貼到你的 AI" : "複製失敗，請手動選取";
+      setTimeout(function () { btn.textContent = old; }, 2200);
+    };
+    var fallback = function () {
+      var ta = el("textarea", { style: "position:fixed;left:-9999px;top:0" });
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove(); done(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    else fallback();
+  }
+
+  // ---------- 狀態 ----------
+  var state = { open: false, tab: "new", items: [], loaded: false, err: "", section: null, photos: [], busy: false, msg: null, kind: "question" };
+  var seenKey = "lfb-seen-" + PAGE;
+  function unread() {
+    var seen = Number(store.get(seenKey) || 0), n = 0;
+    state.items.forEach(function (it) {
+      it.replies.forEach(function (r) { if (r.author !== "student" && r.at > seen) n++; });
+    });
+    return n;
+  }
+  function load() {
+    return api("/feedback?page=" + encodeURIComponent(PAGE)).then(function (d) {
+      state.items = d.items || []; state.loaded = true; state.err = "";
+    }, function (e) { state.err = e.message; }).then(function () { render(true); });
+  }
+
+  // ---------- 照片：先縮到長邊 1600 px 的 JPEG 再上傳 ----------
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = el("canvas"); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error("照片轉檔失敗")); }, "image/jpeg", 0.82);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("這個檔案不是可以讀的照片")); };
+      img.src = url;
+    });
+  }
+  function addPhotos(files) {
+    var list = Array.prototype.slice.call(files || []);
+    var room = 6 - state.photos.length;
+    if (list.length > room) { state.msg = { err: true, text: "一次最多 6 張照片。" }; list = list.slice(0, Math.max(0, room)); }
+    return Promise.all(list.map(function (f) {
+      return shrink(f).then(function (b) { state.photos.push({ blob: b, url: URL.createObjectURL(b) }); },
+        function (e) { state.msg = { err: true, text: e.message }; });
+    })).then(render);
+  }
+
+  // ---------- 送出 ----------
+  function submit(form) {
+    var body = form.querySelector("[name=body]").value.trim();
+    if (!body) { state.msg = { err: true, text: "請寫下內容。" }; return render(); }
+    var fd = new FormData();
+    fd.append("page", PAGE); fd.append("kind", state.kind); fd.append("body", body);
+    fd.append("author", form.querySelector("[name=author]").value.trim());
+    fd.append("nas", form.querySelector("[name=nas]").value.trim());
+    fd.append("ai", form.querySelector("[name=ai]").value.trim());
+    if (state.section) { fd.append("section", state.section.id || ""); fd.append("sectionTitle", state.section.title || ""); }
+    state.photos.forEach(function (p, i) { fd.append("photo", p.blob, "photo" + (i + 1) + ".jpg"); });
+    store.set("lfb-name", form.querySelector("[name=author]").value.trim());
+    state.busy = true; state.msg = { text: "送出中…" }; render();
+    api("/feedback", { method: "POST", body: fd }).then(function () {
+      var kind = state.kind;
+      state.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+      state.photos = []; state.section = null; state.busy = false; state.draft = "";
+      state.msg = { ok: true, text: kind === "report"
+        ? "已送出。照須知的規定，老師回覆之前先不要往下做，也不要自己調整或重量。回覆會出現在「紀錄」。"
+        : "已送出。簡單的問題由助理（AI）先回，其他由老師回。回覆會出現在「紀錄」。" };
+      state.tab = "list";
+      return load();
+    }, function (e) { state.busy = false; state.msg = { err: true, text: e.message }; render(); });
+  }
+  function follow(id, ta, btn) {
+    var body = ta.value.trim();
+    if (!body) return;
+    btn.disabled = true;
+    api("/reply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, body: body }) })
+      .then(load, function (e) { btn.disabled = false; alertMsg(e.message); });
+  }
+  function alertMsg(t) { state.msg = { err: true, text: t }; render(); }
+
+  // ---------- 畫面 ----------
+  var fab = el("button", { id: "lfb-fab", type: "button", onclick: function () { toggle(!state.open); } });
+  var panel = el("div", { id: "lfb-panel", hidden: true, role: "dialog", "aria-label": "回饋區" });
+  root.append(panel, fab);
+  function toggle(open, tab) {
+    state.open = open; if (tab) state.tab = tab;
+    if (open) { state.msg = state.msg && state.msg.ok ? state.msg : null; load(); }
+    render();
+  }
+  function renderNew() {
+    var f = el("form", { onsubmit: function (e) { e.preventDefault(); if (!state.busy) submit(f); } });
+    var kinds = el("div", { class: "lfb-kinds" });
+    Object.keys(KIND).forEach(function (k) {
+      var input = el("input", { type: "radio", name: "kind", value: k, checked: state.kind === k,
+        onchange: function () { keep(f); state.kind = k; render(); } });
+      kinds.append(el("label", {}, input, KIND[k], el("div", { class: "lfb-hint", text: KIND_HINT[k] })));
+    });
+    f.append(el("label", { text: "類型" }), kinds);
+    f.append(el("label", { text: "哪一節" }));
+    f.append(state.section
+      ? el("div", { class: "lfb-where" }, state.section.title, el("button", { type: "button", text: "不指定", onclick: function () { keep(f); state.section = null; render(); } }))
+      : el("div", { class: "lfb-where lfb-hint", text: "沒有指定。想指定的話，關掉這個視窗，按那一節標題下面的「回報這一節」。" }));
+    f.append(el("label", { text: "姓名" }), el("input", { type: "text", name: "author", maxlength: "40", value: state.name != null ? state.name : (store.get("lfb-name") || "") }));
+    f.append(el("label", {}, "內容", el("span", { class: "lfb-hint", text: state.kind === "report" ? "　寫下那幾筆的數字、檔名、你看到的情況" : "" })));
+    var ta = el("textarea", { name: "body", maxlength: "4000", required: true }); ta.value = state.draft || ""; f.append(ta);
+    f.append(el("label", {}, "照片", el("span", { class: "lfb-hint", text: "　接線、儀器畫面、感測器編號，最多 6 張" })));
+    f.append(el("input", { type: "file", accept: "image/*", multiple: true, onchange: function (e) { keep(f); addPhotos(e.target.files); } }));
+    if (state.photos.length) {
+      var th = el("div", { class: "lfb-thumbs" });
+      state.photos.forEach(function (p, i) {
+        th.append(el("span", { class: "lfb-rm" }, el("img", { src: p.url, alt: "照片 " + (i + 1) }),
+          el("button", { type: "button", "aria-label": "移除這張照片", text: "×", onclick: function () { keep(f); URL.revokeObjectURL(p.url); state.photos.splice(i, 1); render(); } })));
+      });
+      f.append(th);
+    }
+    f.append(el("label", {}, "資料檔在網路儲存設備 (NAS) 上的檔名", el("span", { class: "lfb-hint", text: "　大檔案照舊放 NAS，這裡只寫檔名" })));
+    var nas = el("input", { type: "text", name: "nas", maxlength: "1000" }); nas.value = state.nas || ""; f.append(nas);
+    f.append(el("label", {}, "AI 的回答", el("span", { class: "lfb-hint", text: "　如果你是照 AI 的回答做的，把它貼上來" })));
+    var ai = el("textarea", { name: "ai", maxlength: "6000", style: "min-height:56px" }); ai.value = state.ai || ""; f.append(ai);
+    f.append(el("div", { style: "margin-top:12px" }, el("button", { class: "lfb-btn", type: "submit", disabled: state.busy, text: state.busy ? "送出中…" : "送出" })));
+    if (state.msg) f.append(el("div", { class: "lfb-msg" + (state.msg.err ? " err" : state.msg.ok ? " ok" : ""), text: state.msg.text }));
+    return f;
+  }
+  // 重畫前先記住已經打的字
+  function keep(f) {
+    state.draft = f.querySelector("[name=body]").value; state.name = f.querySelector("[name=author]").value;
+    state.nas = f.querySelector("[name=nas]").value; state.ai = f.querySelector("[name=ai]").value;
+  }
+  function renderList() {
+    var box = el("div");
+    if (state.msg && state.msg.ok) box.append(el("div", { class: "lfb-msg ok", text: state.msg.text, style: "margin:0 0 10px" }));
+    if (state.err) box.append(el("div", { class: "lfb-msg err", text: "讀不到紀錄：" + state.err }));
+    if (state.loaded && !state.items.length) box.append(el("div", { class: "lfb-hint", text: "這一頁還沒有回饋。" }));
+    state.items.forEach(function (it) {
+      var card = el("div", { class: "lfb-card" });
+      var meta = el("div", { class: "lfb-meta" },
+        el("span", { class: "lfb-badge" + (it.kind === "report" ? " report" : ""), text: KIND[it.kind] || it.kind }),
+        el("span", { text: when(it.at) }), it.author ? el("span", { text: it.author }) : null,
+        el("span", { class: "lfb-badge " + (it.status === "open" ? "wait" : "done"), text: it.status === "open" ? "等回覆" : it.status === "closed" ? "已結束" : "已回覆" }));
+      card.append(meta);
+      if (it.sectionTitle) card.append(el("div", { class: "lfb-meta" }, it.section ? el("a", { href: "#" + it.section, text: it.sectionTitle }) : el("span", { text: it.sectionTitle })));
+      card.append(el("div", { class: "lfb-text", text: it.body }));
+      if (it.photos.length) {
+        var th = el("div", { class: "lfb-thumbs" });
+        it.photos.forEach(function (p) {
+          var src = API + "/photo?id=" + it.id + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
+          th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: "照片 " + p.n, loading: "lazy" })));
+        });
+        card.append(th);
+      }
+      if (it.nas) card.append(el("details", {}, el("summary", { text: "NAS 檔名" }), el("div", { class: "lfb-text", text: it.nas })));
+      if (it.ai) card.append(el("details", {}, el("summary", { text: "AI 的回答" }), el("div", { class: "lfb-text", text: it.ai })));
+      it.replies.forEach(function (r) {
+        card.append(el("div", { class: "lfb-reply " + r.author }, el("div", { class: "lfb-who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), el("div", { class: "lfb-text", text: r.body })));
+      });
+      var ta = el("textarea", { placeholder: "補充或追問", maxlength: "4000" });
+      var btn = el("button", { class: "lfb-btn2", type: "button", text: "送出", onclick: function () { follow(it.id, ta, btn); } });
+      card.append(el("div", { class: "lfb-follow" }, ta, btn));
+      box.append(card);
+    });
+    return box;
+  }
+  function renderTools() {
+    var box = el("div");
+    box.append(el("p", { class: "lfb-hint", text: "把須知貼給你自己的 AI（ChatGPT、Gemini 等）時，用下面的按鈕。內容前面會自動帶上回答規則和「一定要守的」那一節，AI 才不會自己編步驟。每一節標題下面也有「複製給 AI」。" }));
+    var b1 = el("button", { class: "lfb-btn2", type: "button", text: "複製整份須知（給 AI）", onclick: function () { copy(wholeText(), b1); } });
+    var b2 = el("button", { class: "lfb-btn2", type: "button", text: "下載文字檔", style: "margin-left:6px", onclick: function () {
+      var a = el("a", { href: URL.createObjectURL(new Blob([wholeText()], { type: "text/plain;charset=utf-8" })), download: PAGE + "-給AI.txt" });
+      document.body.appendChild(a); a.click(); a.remove();
+    } });
+    box.append(el("div", {}, b1, b2));
+    box.append(el("p", { class: "lfb-hint", style: "margin-top:12px", text: "AI 說的和須知不一樣時，以須知為準，並用「回報」告訴老師。照 AI 的回答做了什麼，送出回饋時把它貼在「AI 的回答」。" }));
+    return box;
+  }
+  function wholeText() {
+    var secs = Array.prototype.slice.call(document.querySelectorAll("section[id]"));
+    var text = secs.length ? extract(secs) : extract(Array.prototype.slice.call(document.body.children).filter(function (n) { return n.id !== "lfb-root" && !/^(SCRIPT|STYLE)$/.test(n.tagName); }));
+    return [PREFACE, "【須知全文：" + document.title + "】\n" + text, "【我的問題】\n（請在這裡寫下你的問題）"].join("\n\n");
+  }
+  // soft：背景更新時呼叫；正在填表或打字就只更新按鈕上的數字，不重畫面板
+  function render(soft) {
+    var n = unread();
+    fab.textContent = state.open ? "關閉" : "回饋／提問";
+    if (!state.open && n) fab.append(el("span", { class: "lfb-dot", text: String(n) }));
+    panel.hidden = !state.open;
+    if (!state.open) return;
+    if (state.tab === "list") store.set(seenKey, String(Date.now()));
+    var focused = document.activeElement && panel.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
+    if (soft === true && panel.firstChild && (state.tab === "new" || focused)) return;
+    var tabs = [["new", "新增"], ["list", "紀錄" + (state.items.length ? "（" + state.items.length + "）" : "")], ["ai", "給 AI"]];
+    var head = el("div", { class: "lfb-head", role: "tablist" });
+    tabs.forEach(function (t) {
+      head.append(el("button", { class: "lfb-tab", type: "button", role: "tab", "aria-selected": String(state.tab === t[0]), text: t[1],
+        onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); state.tab = t[0]; if (t[0] !== "new" && state.msg && state.msg.err) state.msg = null; render(); } }));
+    });
+    head.append(el("button", { class: "lfb-x", type: "button", "aria-label": "關閉", text: "×", onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); toggle(false); } }));
+    var body = el("div", { class: "lfb-body" }, state.tab === "new" ? renderNew() : state.tab === "list" ? renderList() : renderTools());
+    panel.replaceChildren(head, body);
+  }
+
+  // ---------- 每一節標題下面的兩個按鈕 ----------
+  Array.prototype.slice.call(document.querySelectorAll("h2, h3")).forEach(function (h) {
+    if (root.contains(h) || h.closest("header, nav, details")) return;
+    var id = h.id || (h.tagName === "H2" && h.closest("section[id]") ? h.closest("section[id]").id : "");
+    var b1 = el("button", { type: "button", text: "回報這一節", onclick: function () {
+      var f = panel.querySelector("form"); if (f) keep(f);
+      state.section = { id: id, title: titleOf(h) }; toggle(true, "new");
+    } });
+    var b2 = el("button", { type: "button", text: "複製給 AI", onclick: function () { copy(forAI(titleOf(h), extract(nodesOf(h))), b2); } });
+    h.insertAdjacentElement("afterend", el("div", { class: "lfb-tools" }, b1, b2));
+  });
+
+  render();
+  load();
+  setInterval(function () { if (document.visibilityState === "visible") load(); }, 60000);
+})();
+</script>

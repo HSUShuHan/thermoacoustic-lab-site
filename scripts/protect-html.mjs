@@ -24,7 +24,26 @@ if (!htmlPath || !out || !semester || !password) {
   console.error("用法：node scripts/protect-html.mjs <html> --out <檔名不含副檔名> --semester 115-1 --password <密碼>");
   process.exit(1);
 }
-const deck = readFileSync(htmlPath);
+let deck = readFileSync(htmlPath);
+// --lab-feedback <頁面代號>：加密前在頁面最後插入實驗室回饋區（scripts/lib/lab-feedback-widget.html）。
+// --lab-admin：老師的清單頁（scripts/lib/lab-feedback-admin.html），代換管理 token。
+// 兩把 token 由環境變數帶入（LAB_FEEDBACK_TOKEN、LAB_FEEDBACK_ADMIN_TOKEN），不寫進 repo；worker 只認它們的 SHA-256。
+const labPage = opt("lab-feedback");
+if (labPage) {
+  const token = process.env.LAB_FEEDBACK_TOKEN;
+  if (!token) { console.error("--lab-feedback 需要環境變數 LAB_FEEDBACK_TOKEN"); process.exit(1); }
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(labPage)) { console.error("--lab-feedback 的頁面代號只能用小寫英數與連字號"); process.exit(1); }
+  const widget = readFileSync(resolve(root, "scripts/lib/lab-feedback-widget.html"), "utf8")
+    .replaceAll("__LAB_TOKEN__", token).replaceAll("__LAB_PAGE__", labPage);
+  const text = deck.toString("utf8");
+  const at = text.lastIndexOf("</body>");
+  deck = Buffer.from(at >= 0 ? text.slice(0, at) + widget + "\n" + text.slice(at) : text + widget, "utf8");
+}
+if (args.includes("--lab-admin")) {
+  const token = process.env.LAB_FEEDBACK_ADMIN_TOKEN;
+  if (!token) { console.error("--lab-admin 需要環境變數 LAB_FEEDBACK_ADMIN_TOKEN"); process.exit(1); }
+  deck = Buffer.from(deck.toString("utf8").replaceAll("__LAB_ADMIN_TOKEN__", token), "utf8");
+}
 if (deck.length > 24e6) console.log("（警告：超過 24 MB，加密檔會超出 Cloudflare 25 MB 上限）");
 const title = opt("title") ?? deck.toString("utf8").match(/<title>([^<]*)<\/title>/)?.[1] ?? out;
 const { enc, keyHex, hash } = encryptPayload(deck);
