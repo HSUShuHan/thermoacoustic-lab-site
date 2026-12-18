@@ -29,7 +29,9 @@
 .rows .d { font-family: var(--font-mono); font-size: 12px; color: var(--gray-500); white-space: nowrap; }
 .rows .t { flex: 1; min-width: 0; }
 .rows .s { font-size: 12px; white-space: nowrap; }
-.peek { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pick tbody tr { cursor: pointer; }
+.pick tbody tr:hover td { background: var(--brand-50); }
+.pick td.low { color: var(--accent-700); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -49,11 +51,8 @@
   <section id="app" class="hidden">
     <h1><span class="l-zh">我的課堂紀錄</span><span class="l-en">My Class Record</span></h1>
     <p class="sub" id="hello"></p>
-    <form id="peek" class="card peek hidden">
-      <label for="sid" class="muted small">老師預覽：輸入學號看該生的頁面</label>
-      <input id="sid" inputmode="numeric" pattern="[0-9]{9}" maxlength="9" placeholder="114300101" required>
-      <button class="btn sm" type="submit">查看</button>
-    </form>
+    <div id="list" class="hidden"></div>
+    <p id="back" class="small hidden"><a href="/class/record">← 回修課名單</a></p>
     <div id="out"></div>
     <p class="small"><a href="/class/"><span class="l-zh">回課堂系統首頁</span><span class="l-en">Back to the class portal</span></a></p>
   </section>
@@ -116,9 +115,31 @@ async function load(sid) {
     out.innerHTML = `<div class="note warn">${esc(e.message)}</div>`;
     return;
   }
-  if (sid) $("#hello").textContent = d.name ? `${d.name} ${d.sid}` : `${sid}：沒有紀錄`;
+  if (sid) $("#hello").textContent = d.name ? `老師預覽：${d.name} ${d.sid} 登入後看到的畫面` : `${sid}：沒有紀錄`;
   out.innerHTML = d.courses.length ? d.courses.map(renderCourse).join("")
     : sid === undefined ? `<div class="note">${L("這學期的課堂紀錄還沒有整理好，之後再回來看。", "This semester's class record is not ready yet. Please check back later.")}</div>` : "";
+}
+
+// 老師預覽：各課修課名單與摘要，點一列看該生的頁面
+async function loadList() {
+  const box = $("#list");
+  let d;
+  try { d = await api("/record"); } catch (e) {
+    box.innerHTML = `<div class="note warn">${esc(e.message)}</div>`;
+    box.classList.remove("hidden");
+    return;
+  }
+  const by = new Map();
+  for (const r of d.roster) by.set(r.course, [...(by.get(r.course) ?? []), r]);
+  box.innerHTML = by.size ? [...by.values()].map((rows) => `<h2>${esc(rows[0].courseName)} <span class="muted" style="font-family:var(--font-sans);font-weight:400">${rows.length} 人</span></h2>
+    <div class="scroll"><table class="pick"><thead><tr><th>學號</th><th>姓名</th><th>系級</th><th>作答次數</th><th>平時成績</th><th>出席天數</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr data-sid="${esc(r.sid)}" tabindex="0"><td class="num">${esc(r.sid)}</td><td>${esc(r.name)}</td><td>${esc(r.klass)}</td>
+      <td class="num">${r.done}／${r.total}</td><td class="num${r.score < 100 ? " low" : ""}">${r.score}</td><td class="num">${r.here}／${r.days}</td></tr>`).join("")}
+    </tbody></table></div>`).join("") : `<div class="note">還沒有匯入課堂紀錄。</div>`;
+  box.classList.remove("hidden");
+  const go = (tr) => { if (tr) location.href = `/class/record?sid=${tr.dataset.sid}`; };
+  box.onclick = (ev) => go(ev.target.closest("tr[data-sid]"));
+  box.onkeydown = (ev) => { if (ev.key === "Enter") go(ev.target.closest("tr[data-sid]")); };
 }
 
 $("#login").onclick = () => { location.href = `/api/class/auth/login?next=${encodeURIComponent("/class/record")}`; };
@@ -132,11 +153,14 @@ $("#login").onclick = () => { location.href = `/api/class/auth/login?next=${enco
   $("#app").classList.remove("hidden");
   if (me.role === "teacher") {
     $("#who").textContent = me.email;
-    $("#hello").textContent = "老師預覽";
-    $("#peek").classList.remove("hidden");
-    $("#peek").onsubmit = (ev) => { ev.preventDefault(); load($("#sid").value.trim()); };
     const q = new URLSearchParams(location.search).get("sid");
-    if (q) { $("#sid").value = q; load(q); }
+    if (q) {
+      $("#back").classList.remove("hidden");
+      load(q);
+    } else {
+      $("#hello").textContent = "老師預覽：點一位同學，看他登入後看到的畫面。";
+      loadList();
+    }
     return;
   }
   $("#who").innerHTML = `${esc(me.name)} ${esc(me.sid)}`;

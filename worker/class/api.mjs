@@ -581,11 +581,29 @@ async function classroomLogout(env, user, body) {
 // ---------- 我的課堂紀錄 ----------
 
 // 學期課堂作答與點名統計（records，由 scripts/class-records.mjs 匯入）。
-// 學生只看得到自己的；老師用 ?sid= 預覽任一位；教室電腦會投影，不給看。
+// 學生只看得到自己的；老師不帶 sid 時拿到各課名單與摘要，用 ?sid= 預覽任一位；教室電腦會投影，不給看。
 async function record(env, user, url) {
   if (user.role === "classroom") return fail(403, "forbidden", "教室電腦不能看個人紀錄。");
   const sid = user.role === "teacher" ? url.searchParams.get("sid") : user.sid;
-  if (!sid) return json({ sid: null, name: null, courses: [] });
+  if (!sid) {
+    const { results } = await env.CLASS_DB.prepare(
+      `SELECT x.course, x.sid, x.data, c.name AS course_name, r.name, r.klass
+         FROM records x JOIN courses c ON c.slug = x.course
+         JOIN roster r ON r.course = x.course AND r.sid = x.sid
+        WHERE r.status = 'active' ORDER BY x.course, x.sid`,
+    ).all();
+    const count = (a) => a.filter((v) => v.ok).length;
+    return json({
+      sid: null,
+      name: null,
+      courses: [],
+      roster: results.map((r) => {
+        const d = JSON.parse(r.data);
+        return { course: r.course, courseName: r.course_name, sid: r.sid, name: r.name, klass: r.klass,
+          done: count(d.answers), total: d.answers.length, score: d.score, here: count(d.days), days: d.days.length };
+      }),
+    });
+  }
   const { results } = await env.CLASS_DB.prepare(
     `SELECT x.course, x.data, x.updated, c.name AS course_name, c.semester, r.name
        FROM records x JOIN courses c ON c.slug = x.course
