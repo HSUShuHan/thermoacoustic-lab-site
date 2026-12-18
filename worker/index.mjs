@@ -1,6 +1,8 @@
 // Worker 入口：靜態資產照舊由 ASSETS 服務，另提供 /api/beacon 匿名訪客回報，
 // 以及 /api/class/* 課堂互動系統（見 worker/class/api.mjs）。
+// /api/lab/* 是實驗室內部文件的回饋區（見 worker/lab/feedback.mjs）。
 import { handleClassApi } from "./class/api.mjs";
+import { handleLabApi } from "./lab/feedback.mjs";
 
 // Cloudflare 對每個請求附帶城市級地理資訊（request.cf），寫入 Analytics Engine：
 //   blobs = [國家 A2, 省州, 城市, 緯度(0.1°), 經度(0.1°)]，double1 = 1 次造訪。
@@ -37,6 +39,7 @@ export default {
       return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.startsWith("/api/class/")) return handleClassApi(request, env, url, ctx);
+    if (url.pathname.startsWith("/api/lab/")) return handleLabApi(request, env, url, ctx);
     return env.ASSETS.fetch(request);
   },
 };
