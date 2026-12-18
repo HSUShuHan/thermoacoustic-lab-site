@@ -170,7 +170,6 @@ ${histHtml}
 </div>
 <p class="note">橫軸為分數級距（每 10 分一組，90 含以上）；淺色為不及格級距，柱上數字為人數。對照自己的分數，可知在全班的位置。表中不及格分數以紅底標示；缺考者列出但不計入統計。${rows.some((r) => r.status === "撤選") ? "撤選者以灰字列出，不計入統計。" : ""}${rows.some((r) => /^旁聽/.test(r.id)) ? "旁聽生列於表末，不計入統計。" : ""}</p>
 ${(data.notes ?? []).map((n) => `<p class="note">${n}</p>`).join("\n")}
-${pending.length ? `<p class="note">${pending.map((k) => label[k]).join("、")}尚未公布，欄位先留著。</p>` : ""}
 <div class="tw"><table><thead><tr><th>學號</th>${hasName ? "<th>姓名</th>" : ""}${hasKlass ? "<th>系級</th>" : ""}${hasStatus ? "<th>選課狀態</th>" : ""}${cols.map((k) => `<th>${label[k]}${sub(k) ? `<small>${sub(k)}</small>` : ""}</th>`).join("")}</tr></thead>
 <tbody>
 ${rowsHtml}

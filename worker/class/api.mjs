@@ -599,8 +599,10 @@ async function record(env, user, url) {
       courses: [],
       roster: results.map((r) => {
         const d = JSON.parse(r.data);
+        const qs = d.answers.flatMap((a) => a.qs ?? []);
         return { course: r.course, courseName: r.course_name, sid: r.sid, name: r.name, klass: r.klass,
-          done: count(d.answers), total: d.answers.length, score: d.score, here: count(d.days), days: d.days.length };
+          done: count(d.answers), total: d.answers.length, score: d.score, here: count(d.days), days: d.days.length,
+          right: qs.filter((q) => q.s === "ok").length, graded: qs.filter((q) => q.s === "ok" || q.s === "x").length };
       }),
     });
   }

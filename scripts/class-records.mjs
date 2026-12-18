@@ -8,9 +8,10 @@
 //     weight: 30,          // 平時成績佔學期總成績的百分比
 //     asof: "2026-12-18",  // 紀錄整理到哪一天
 //     score: 100,          // 平時成績
-//     answers: [ { g: "zuvio", k: "quiz", t: "12.8 Attention Quiz", ok: 1 },      // Zuvio 小考
-//                { g: "zuvio", k: "photo" | "text" | "choice", n: 3, ok: 0 },    // Zuvio 課堂提問第 n 題
-//                { g: "class", d: "2026-12-07", t: "15.3 Concept Check", ok: 1 } ], // 課堂系統題組
+//     answers: [ { g: "zuvio", k: "quiz", t: "12.8 Attention Quiz", ok: 1, qs: […] }, // Zuvio 小考
+//                { g: "zuvio", k: "photo" | "text" | "choice", n: 3, ok: 0 },    // Zuvio 課堂提問第 n 題（沒有正解）
+//                { g: "class", d: "2026-12-07", t: "15.3 Concept Check", ok: 1, qs: […] } ], // 課堂系統題組
+//       // qs：每小題 { s: "ok" 答對 | "x" 答錯 | "u" 未批改 | "-" 未作答, mine: "C", key: "A" }
 //     days: [ { d: "2026-09-07", ok: 1 }, … ]   // 有點名的上課日
 // } } }
 // 同一門課重匯會整批取代（名單外的舊資料一併刪除）。
