@@ -75,6 +75,11 @@ try {
 </script>
 </body></html>`;
 // --page-title／--instructions：覆寫密碼頁的標題與提示文字（未給則用課程教材的預設值）
+// 實驗室頁面（--lab-feedback、--lab-admin）的密碼頁用中文；學生看的頁面「記住密碼」預設打勾，
+// 清單頁不預設（它的密碼不同，勾了會蓋掉同一個瀏覽器記住的實驗室密碼）。
+const isLab = Boolean(labPage) || args.includes("--lab-admin");
 publish({ root, semester, out, ext: ".html.enc", html, enc, password,
-  templateTitle: opt("page-title") ?? undefined, templateInstructions: opt("instructions") ?? undefined });
+  templateTitle: opt("page-title") ?? undefined, templateInstructions: opt("instructions") ?? undefined,
+  labels: isLab ? { remember: "記住密碼（這台裝置 180 天內不用再輸入）", button: "進入", placeholder: "密碼", error: "密碼不對，請再試一次" } : {},
+  rememberChecked: Boolean(labPage) });
 console.log(`✓ public/slides/${semester}/${out}.html ＋ ${out}.html.enc（${basename(htmlPath)}，${(deck.length / 1e6).toFixed(1)} MB，已加密）`);

@@ -177,6 +177,7 @@ LAB_FEEDBACK_TOKEN=<學生 token> node scripts/protect-html.mjs <單檔 html> --
 - 老師的清單頁 `/slides/lab/feedback-admin`（來源 `scripts/lib/lab-feedback-admin.html`）：改用 `--lab-admin`、環境變數 `LAB_FEEDBACK_ADMIN_TOKEN`；密碼和實驗室密碼不同，由 PI 指定，存在本機的 `feedback.json`（`adminPagePassword`）。
 - 兩把 token 與清單頁密碼存在本機 `~/.config/thermoacoustic-lab/feedback.json`，**不進 repo**；`worker/lab/feedback.mjs` 只存它們的 SHA-256。要換 token：產生新的、改 worker 裡的兩個雜湊常數、所有 lab 頁面重新加密。
 - API 在 `worker/lab/feedback.mjs`（`/api/lab/*`）；文字存 D1 的 `lab_feedback`、`lab_feedback_replies`（migration 0018），照片存 R2（鍵 `labfb/<id>/<n>`）。新的提問與回報會用課堂系統連接的 Gmail 寄通知給老師。
+- 帶 `--lab-feedback` 的頁面，密碼頁是中文，「記住密碼」預設打勾：所有 lab 頁面共用 `.staticrypt.json` 的 salt，同一個瀏覽器輸入一次，180 天內開其他 lab 頁不必再輸入。清單頁（`--lab-admin`）不預設打勾，因為密碼不同。
 - 大型量測資料不走這裡，照舊放 NAS。
 
 ### 「Join Us 頁的 FAQ 加一條：問題 X / 回答 Y」

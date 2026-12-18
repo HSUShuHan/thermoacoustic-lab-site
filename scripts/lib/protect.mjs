@@ -2,7 +2,7 @@
 // 密碼頁只是一張 staticrypt 小頁，內含該檔的隨機金鑰，解開後再抓本體來解密。
 // 本體不內嵌於密碼頁的原因：staticrypt 以 hex 存放密文，內嵌時單頁達 16–24 MB，
 // iPad 上的 Chrome 解不開（2026-11）。
-import { writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
@@ -53,8 +53,11 @@ export function payloadUrl({ semester, out, ext, hash }) {
   return `/slides/${semester}/${out}${ext}?v=${hash}`;
 }
 // templateTitle／templateInstructions：密碼頁的標題與提示文字，非課程用途（如計畫審查用複本）時覆寫。
+// labels：密碼頁其他文字（remember、button、placeholder、error），未給則用 staticrypt 的英文預設。
+// rememberChecked：「記住密碼」預設打勾。同一把密碼的頁面共用 .staticrypt.json 的 salt，
+// 所以勾過一次，同一個瀏覽器開其他頁就不必再輸入（180 天）。
 export function publish({ root, semester, out, ext, html, enc, password,
-  templateTitle = "熱聲實驗室 課程教材", templateInstructions = "請輸入課程密碼" }) {
+  templateTitle = "熱聲實驗室 課程教材", templateInstructions = "請輸入課程密碼", labels = {}, rememberChecked = false }) {
   const tmpDir = resolve(root, ".protect-tmp");
   mkdirSync(tmpDir, { recursive: true });
   const tmp = resolve(tmpDir, `${out}.html`);
@@ -63,8 +66,16 @@ export function publish({ root, semester, out, ext, html, enc, password,
   mkdirSync(outDir, { recursive: true });
   try {
     execFileSync("npx", ["-y", "staticrypt", tmp, "-p", password, "-d", outDir, "--short",
-      "--remember", "180", "--template-title", templateTitle, "--template-instructions", templateInstructions],
+      "--remember", "180", "--template-title", templateTitle, "--template-instructions", templateInstructions,
+      ...Object.entries(labels).flatMap(([k, v]) => [`--template-${k}`, v])],
       { stdio: "inherit", cwd: root });
+    if (rememberChecked) {
+      const gate = resolve(outDir, `${out}.html`);
+      const box = '<input id="staticrypt-remember" type="checkbox" name="remember" />';
+      const page = readFileSync(gate, "utf8");
+      if (!page.includes(box)) throw new Error("staticrypt 密碼頁的格式變了，找不到「記住密碼」的核取方塊");
+      writeFileSync(gate, page.replace(box, box.replace(" />", " checked />")));
+    }
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
