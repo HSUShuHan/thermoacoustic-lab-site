@@ -424,6 +424,13 @@
     panel.style.width = !n && size.w ? Math.min(size.w, maxW) + "px" : "";
     panel.style.height = size.h ? Math.min(size.h, maxH) + "px" : "";
     panel.style.maxHeight = size.h ? "none" : "";
+    dock();
+  }
+  // 面板打開時把內文推開，免得被蓋住：寬螢幕讓出右邊，窄螢幕讓出底部（可以把最後幾行捲到面板上方）
+  function dock() {
+    var b = document.body.style, n = narrow(), r = state.open ? panel.getBoundingClientRect() : null;
+    b.paddingRight = r && !n && window.innerWidth - r.width - 48 >= 480 ? Math.round(r.width + 32) + "px" : "";
+    b.paddingBottom = r && n ? Math.round(r.height + 16) + "px" : "88px";
   }
   grip.addEventListener("pointerdown", function (e) {
     e.preventDefault();
@@ -554,7 +561,7 @@
     fab.textContent = state.open ? "關閉" : small ? "問" : "回饋／提問";
     if (!state.open && n) fab.append(el("span", { class: "lfb-dot", text: String(n) }));
     panel.hidden = !state.open;
-    if (!state.open) return;
+    if (!state.open) { dock(); return; }
     if (state.tab === "list") store.set(seenKey, String(Date.now()));
     var focused = document.activeElement && panel.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
     if (soft === true && panel.firstChild && (state.tab === "new" || focused)) return;
@@ -629,7 +636,6 @@
     var y = e.target === document ? (window.scrollY || document.documentElement.scrollTop) : e.target.scrollTop, m = y > 200;
     if (m !== mini) { mini = m; render(true); }
   }, true);
-  document.body.style.paddingBottom = "88px";
 
   render();
   load();
