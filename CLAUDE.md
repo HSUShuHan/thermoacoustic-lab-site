@@ -181,6 +181,7 @@ LAB_FEEDBACK_TOKEN=<學生 token> node scripts/protect-html.mjs <單檔 html> --
 - 要學生在某個地方拍照上傳：在來源頁那個元素加屬性 `data-lfb-photo="<照片說明>"`。回饋區會在它後面加「上傳這張照片」按鈕，按下去打開「新增」、類型選「完成一步」、內容帶一行「照片：<說明>」；之後同一頁有帶這一行且附照片的回饋時，按鈕變成「已上傳 n 張」。
 - 通知信（課堂系統連接的 Gmail）：新的提問與回報、學生的追問寄給老師；老師或助理回覆時寄給學生。學生的信箱取自表單的「信箱」欄，沒填就用姓名查 D1 的 `lab_members`（migration 0020）。成員名單不進 repo：`npx wrangler d1 execute thermoacoustic-class --remote --command "INSERT INTO lab_members (email, name, added_at) VALUES (...)"`。`POST /api/lab/reply` 的回應會帶 `mailed` 與沒寄出的原因；帶 `notify: false` 就不寄。
 - 大型量測資料不走這裡，照舊放 NAS。
+- 值班（學生一問就回）：`scripts/lab-feedback-watch.mjs`，用本機 `feedback.json` 的管理 token，所有 lab 頁面、所有學生共用。在 Claude Code 對話裡放背景跑（不帶參數），沒人問時不花用量；學生有新訊息它就印出整串（照片存到 `~/.config/thermoacoustic-lab/photos/`）並結束，對話被叫醒後回覆（`--reply <則> <文字檔> [--status open] [--no-mail]`），再重新放背景跑。決定先不回的用 `--ack`。回覆規則：一律以「助理」身分，結尾註明（助理回覆）；須知或回饋裡已經寫明的事直接回並指出出處；異常、事故、要改做法或須知沒寫的操作，只貼「先停下來、等老師回覆」，狀態留 open，交給老師決定；老師確認過的內容才寫「內容老師已確認」。回答要有那個實驗的須知原始檔可讀，所以值班對話開在該實驗的資料夾裡。
 
 ### 「Join Us 頁的 FAQ 加一條：問題 X / 回答 Y」
 
