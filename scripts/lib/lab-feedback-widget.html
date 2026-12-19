@@ -55,6 +55,7 @@
 .lfb-reply .lfb-who{font-size:12px;font-weight:600;color:var(--lfb-muted)}
 .lfb-card details{font-size:13px;color:var(--lfb-muted);margin-top:4px}
 .lfb-follow{display:flex;gap:6px;margin-top:8px}
+.lfb-more,.lfb-jump{font-size:13px;padding:4px 10px;margin:6px 6px 0 0}
 .lfb-follow textarea{min-height:40px;height:40px;flex:1}
 .lfb-tools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px;font-family:Inter,"Noto Sans TC",system-ui,sans-serif}
 .lfb-tools button{border:1px solid #9ca3af;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:400;padding:2px 10px;cursor:pointer;opacity:.8}
@@ -504,7 +505,10 @@
     if (state.msg && state.msg.ok) box.append(el("div", { class: "lfb-msg ok", text: state.msg.text, style: "margin:0 0 10px" }));
     if (state.err) box.append(el("div", { class: "lfb-msg err", text: "讀不到紀錄：" + state.err }));
     if (state.loaded && !state.items.length) box.append(el("div", { class: "lfb-hint", text: "這一頁還沒有回饋。" }));
-    state.items.forEach(function (it) {
+    // 最近有動靜的一串排最上面；一串很長時只顯示最後幾則，回覆框才不用翻很久
+    var KEEP = 3, last = function (it) { return it.replies.length ? it.replies[it.replies.length - 1].at : it.at; };
+    state.full = state.full || {};
+    state.items.slice().sort(function (a, b) { return last(b) - last(a); }).forEach(function (it) {
       var card = el("div", { class: "lfb-card" });
       var meta = el("div", { class: "lfb-meta" },
         el("span", { class: "lfb-badge" + (it.kind === "report" ? " report" : ""), text: KIND[it.kind] || it.kind }),
@@ -516,7 +520,13 @@
       if (it.photos.length) card.append(thumbs(it.id, 0, it.photos));
       if (it.nas) card.append(el("details", {}, el("summary", { text: "NAS 檔名" }), el("div", { class: "lfb-text", text: it.nas })));
       if (it.ai) card.append(el("details", {}, el("summary", { text: "AI 的回答" }), el("div", { class: "lfb-text", text: it.ai })));
-      it.replies.forEach(function (r) {
+      var hide = it.replies.length > KEEP && !state.full[it.id] ? it.replies.length - KEEP : 0;
+      var bar = el("div", {}, el("button", { class: "lfb-btn2 lfb-jump", type: "button", text: "回覆這一串 ↓",
+        onclick: function () { ta.scrollIntoView({ block: "center" }); ta.focus(); } }));
+      if (it.replies.length > KEEP) bar.append(el("button", { class: "lfb-btn2 lfb-more", type: "button", text: hide ? "顯示前面 " + hide + " 則" : "只看最後 " + KEEP + " 則",
+        onclick: function () { state.full[it.id] = !state.full[it.id]; render(); } }));
+      card.append(bar);
+      it.replies.slice(hide).forEach(function (r) {
         card.append(el("div", { class: "lfb-reply " + r.author }, el("div", { class: "lfb-who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), linked("lfb-text", r.body),
           (r.photos || []).length ? thumbs(it.id, r.id, r.photos) : null));
       });
@@ -574,10 +584,11 @@
     head.append(el("button", { class: "lfb-size", type: "button", text: size.max ? "還原大小" : "放大",
       onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); size.max = !size.max; store.set("lfb-size", JSON.stringify(size)); applySize(); render(); } }));
     head.append(el("button", { class: "lfb-x", type: "button", "aria-label": "關閉", text: "×", onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); toggle(false); } }));
-    // 每分鐘自動更新時整個面板會重畫，捲到哪裡要留住，不然讀到一半會跳回最上面
-    var was = panel.querySelector(".lfb-body"), top = soft === true && was ? was.scrollTop : 0;
+    // 面板重畫（每分鐘自動更新、展開收合、送出）時，同一個分頁捲到哪裡要留住，不然讀到一半會跳回最上面
+    var was = panel.querySelector(".lfb-body"), top = was && panel.dataset.tab === state.tab ? was.scrollTop : 0;
     var body = el("div", { class: "lfb-body" }, state.tab === "new" ? renderNew() : state.tab === "list" ? renderList() : renderTools());
     panel.replaceChildren(grip, head, body);
+    panel.dataset.tab = state.tab;
     applySize();
     if (top) body.scrollTop = top;
   }
