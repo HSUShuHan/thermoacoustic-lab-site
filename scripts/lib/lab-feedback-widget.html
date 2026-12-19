@@ -6,6 +6,9 @@
 @media (prefers-color-scheme:dark){#lfb-root{--lfb-bg:#111827;--lfb-fg:#e5e7eb;--lfb-muted:#9ca3af;--lfb-line:#374151;--lfb-soft:#1f2937;--lfb-accent:#93c5fd;--lfb-accent-fg:#0b1220;--lfb-warn:#fbbf24;--lfb-ok:#86efac;--lfb-ai:#1e1b4b;--lfb-teacher:#4a3c12}}
 #lfb-root *{box-sizing:border-box}
 #lfb-fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:2147483000;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:600;background:var(--lfb-accent);color:var(--lfb-accent-fg);box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+#lfb-fab.lfb-mini{width:44px;height:44px;padding:0;opacity:.6}
+#lfb-fab.lfb-mini:hover,#lfb-fab.lfb-mini:focus-visible{opacity:1}
+#lfb-fab.lfb-mini .lfb-dot{position:absolute;top:-6px;right:-6px;margin:0}
 #lfb-fab .lfb-dot{display:inline-block;min-width:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;line-height:20px;text-align:center}
 #lfb-panel{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:max(72px,calc(env(safe-area-inset-bottom,0px) + 72px));z-index:2147483001;width:min(420px,calc(100vw - 32px));max-height:min(80vh,760px);display:flex;flex-direction:column;background:var(--lfb-bg);border:1px solid var(--lfb-line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden}
 @media (max-width:560px){#lfb-panel{right:0;left:0;bottom:0;width:100%;max-height:88vh;border-radius:14px 14px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}}
@@ -407,7 +410,8 @@
   function alertMsg(t) { state.msg = { err: true, text: t }; render(); }
 
   // ---------- 畫面 ----------
-  var fab = el("button", { id: "lfb-fab", type: "button", onclick: function () { toggle(!state.open); } });
+  var mini = false;
+  var fab = el("button", { id: "lfb-fab", type: "button", title: "回饋／提問", "aria-label": "回饋／提問", onclick: function () { toggle(!state.open); } });
   var panel = el("div", { id: "lfb-panel", hidden: true, role: "dialog", "aria-label": "回饋區" });
   root.append(panel, fab);
   // ---------- 視窗大小：拖左上角（手機拖上緣）調整，或按「放大」；大小記在這台裝置上 ----------
@@ -544,7 +548,10 @@
   // soft：背景更新時呼叫；正在填表或打字就只更新按鈕上的數字，不重畫面板
   function render(soft) {
     var n = unread();
-    fab.textContent = state.open ? "關閉" : "回饋／提問";
+    // 往下讀的時候按鈕縮成小圓鈕，免得蓋住內文；回到頁首或打開面板時恢復原樣
+    var small = mini && !state.open;
+    fab.classList.toggle("lfb-mini", small);
+    fab.textContent = state.open ? "關閉" : small ? "問" : "回饋／提問";
     if (!state.open && n) fab.append(el("span", { class: "lfb-dot", text: String(n) }));
     panel.hidden = !state.open;
     if (!state.open) return;
@@ -616,6 +623,13 @@
       p.btn.classList.toggle("lfb-done", n > 0);
     });
   }
+
+  document.addEventListener("scroll", function (e) {
+    if (e.target !== document && (e.target === root || root.contains(e.target))) return;
+    var y = e.target === document ? (window.scrollY || document.documentElement.scrollTop) : e.target.scrollTop, m = y > 200;
+    if (m !== mini) { mini = m; render(true); }
+  }, true);
+  document.body.style.paddingBottom = "88px";
 
   render();
   load();
