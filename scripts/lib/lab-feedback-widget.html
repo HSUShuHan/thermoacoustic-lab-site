@@ -46,6 +46,7 @@
 .lfb-badge{border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;background:var(--lfb-soft);color:var(--lfb-fg)}
 .lfb-badge.report{background:#fee2e2;color:#991b1b}.lfb-badge.wait{background:#fef3c7;color:#92400e}.lfb-badge.done{background:#dcfce7;color:#166534}
 .lfb-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.lfb-text a{color:var(--lfb-accent);text-decoration:underline}
 .lfb-reply{border-radius:8px;padding:6px 10px;margin-top:6px;background:var(--lfb-soft)}
 .lfb-reply.teacher{background:var(--lfb-teacher)}.lfb-reply.assistant{background:var(--lfb-ai)}
 .lfb-reply .lfb-who{font-size:12px;font-weight:600;color:var(--lfb-muted)}
@@ -107,6 +108,37 @@
   function when(ms) {
     var d = new Date(ms), p = function (x) { return String(x).padStart(2, "0"); };
     return (d.getMonth() + 1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  // 內文裡的 http(s) 網址變成連結（影片貼連結就能點）。只用文字節點和 textContent 組，不經過 innerHTML
+  var URL_RE = /https?:\/\/[^\s<>"\u0080-\uffff]+/gi;
+  function trimUrl(u) {
+    for (;;) {
+      var c = u.charAt(u.length - 1);
+      if (/[.,;:!?'"*]/.test(c) || (c === ")" && u.indexOf("(") < 0) || (c === "]" && u.indexOf("[") < 0) || (c === "}" && u.indexOf("{") < 0)) u = u.slice(0, -1);
+      else return u;
+    }
+  }
+  function linked(cls, text) {
+    var box = el("div", { class: cls }), s = String(text == null ? "" : text), at = 0, m, u;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(s))) {
+      u = trimUrl(m[0]);
+      if (!/^https?:\/\/[^\/?#]/i.test(u)) continue;
+      if (m.index > at) box.append(document.createTextNode(s.slice(at, m.index)));
+      box.append(el("a", { href: u, target: "_blank", rel: "noopener", text: u }));
+      at = m.index + u.length;
+    }
+    if (at < s.length) box.append(document.createTextNode(s.slice(at)));
+    return box;
+  }
+  // 一則或一則回覆附的圖：縮圖，點了開原圖。rid 是回覆的 id（該則本身的照片不帶）
+  function thumbs(id, rid, photos) {
+    var th = el("div", { class: "lfb-thumbs" });
+    photos.forEach(function (p) {
+      var src = API + "/photo?id=" + id + (rid ? "&r=" + rid : "") + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
+      th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: (rid ? "圖 " : "照片 ") + p.n, loading: "lazy" })));
+    });
+    return th;
   }
   function api(path, opt) {
     opt = opt || {};
@@ -273,7 +305,10 @@
     if (rules) parts.push("【一定要守的規則（須知原文）】\n" + rules);
     var lines = ["我（" + (KIND[it.kind] || it.kind) + "，" + when(it.at) + "）：\n" + it.body];
     if (it.photos.length) lines.push("（這一則附了 " + it.photos.length + " 張照片，沒有包含在這裡。）");
-    it.replies.forEach(function (r) { lines.push((WHO_AI[r.author] || r.author) + "（" + when(r.at) + "）：\n" + r.body); });
+    it.replies.forEach(function (r) {
+      lines.push((WHO_AI[r.author] || r.author) + "（" + when(r.at) + "）：\n" + r.body);
+      if ((r.photos || []).length) lines.push("（這則回覆附了 " + r.photos.length + " 張圖，沒有包含在這裡。）");
+    });
     parts.push("【我在實驗室回饋區的一串對話" + (it.sectionTitle ? "，關於「" + it.sectionTitle + "」" : "") + "】\n" +
       "老師和實驗室助理的回覆和須知一樣要照做，請不要更改，也不要補上沒有寫的操作。\n\n" + lines.join("\n\n"));
     parts.push("【我的問題】\n（請在這裡寫下你的問題）");
@@ -466,19 +501,13 @@
         el("span", { class: "lfb-badge " + (it.status === "open" ? "wait" : "done"), text: it.status === "open" ? "等回覆" : it.status === "closed" ? "已結束" : "已回覆" }));
       card.append(meta);
       if (it.sectionTitle) card.append(el("div", { class: "lfb-meta" }, it.section ? el("a", { href: "#" + it.section, text: it.sectionTitle }) : el("span", { text: it.sectionTitle })));
-      card.append(el("div", { class: "lfb-text", text: it.body }));
-      if (it.photos.length) {
-        var th = el("div", { class: "lfb-thumbs" });
-        it.photos.forEach(function (p) {
-          var src = API + "/photo?id=" + it.id + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
-          th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: "照片 " + p.n, loading: "lazy" })));
-        });
-        card.append(th);
-      }
+      card.append(linked("lfb-text", it.body));
+      if (it.photos.length) card.append(thumbs(it.id, 0, it.photos));
       if (it.nas) card.append(el("details", {}, el("summary", { text: "NAS 檔名" }), el("div", { class: "lfb-text", text: it.nas })));
       if (it.ai) card.append(el("details", {}, el("summary", { text: "AI 的回答" }), el("div", { class: "lfb-text", text: it.ai })));
       it.replies.forEach(function (r) {
-        card.append(el("div", { class: "lfb-reply " + r.author }, el("div", { class: "lfb-who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), el("div", { class: "lfb-text", text: r.body })));
+        card.append(el("div", { class: "lfb-reply " + r.author }, el("div", { class: "lfb-who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), linked("lfb-text", r.body),
+          (r.photos || []).length ? thumbs(it.id, r.id, r.photos) : null));
       });
       var ai = el("button", { class: "lfb-btn2", type: "button", text: "複製這一串給 AI", style: "margin-top:8px;font-size:13px;padding:4px 10px",
         onclick: function () { copy(threadForAI(it), ai); } });

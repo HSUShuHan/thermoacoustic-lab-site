@@ -23,6 +23,13 @@ button.main{background:var(--accent);color:var(--bg);border-color:var(--accent);
 .text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px}
 .thumbs img{width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.thumbs.picked{margin-top:6px}
+.thumbs.picked img{width:72px;height:72px}
+.thumbs .rm{position:relative}
+.thumbs .rm button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#dc2626;color:#fff;font-size:14px;line-height:1;padding:0}
+.text a{color:var(--accent)}
+.pick{display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+.pick input{font:inherit;margin-left:6px;max-width:100%}
 .reply{border-radius:8px;padding:6px 10px;margin-top:6px;background:var(--soft)}
 .reply.teacher{background:var(--teacher)}.reply.assistant{background:var(--ai)}
 .who{font-size:12px;font-weight:600;color:var(--muted)}
@@ -42,7 +49,11 @@ details{font-size:13px;color:var(--muted)}
   var TOKEN = "__LAB_ADMIN_TOKEN__", API = "/api/lab";
   var KIND = { question: "提問", report: "回報", done: "完成一步", note: "其他" };
   var WHO = { teacher: "老師", assistant: "助理（AI）", student: "學生" };
+  var TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  var MAX_PHOTOS = 6, MAX_PHOTO_BYTES = 3e6;
   var state = { items: [], filter: "open", err: "" };
+  var drafts = {};   // 每一則還沒送出的回覆：{ text, photos: [{ blob, url }] }，重畫時不會掉
+  function draft(id) { return drafts[id] || (drafts[id] = { text: "", photos: [] }); }
   function el(tag, attrs) {
     var n = document.createElement(tag), i, k;
     for (k in attrs || {}) {
@@ -64,20 +75,77 @@ details{font-size:13px;color:var(--muted)}
       return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.message || "連線失敗（" + r.status + "）"); return d; });
     });
   }
+  // 內文裡的 http(s) 網址變成連結。只用文字節點和 textContent 組，不經過 innerHTML
+  var URL_RE = /https?:\/\/[^\s<>"\u0080-\uffff]+/gi;
+  function trimUrl(u) {
+    for (;;) {
+      var c = u.charAt(u.length - 1);
+      if (/[.,;:!?'"*]/.test(c) || (c === ")" && u.indexOf("(") < 0) || (c === "]" && u.indexOf("[") < 0) || (c === "}" && u.indexOf("{") < 0)) u = u.slice(0, -1);
+      else return u;
+    }
+  }
+  function linked(cls, text) {
+    var box = el("div", { class: cls }), s = String(text == null ? "" : text), at = 0, m, u;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(s))) {
+      u = trimUrl(m[0]);
+      if (!/^https?:\/\/[^\/?#]/i.test(u)) continue;
+      if (m.index > at) box.append(document.createTextNode(s.slice(at, m.index)));
+      box.append(el("a", { href: u, target: "_blank", rel: "noopener", text: u }));
+      at = m.index + u.length;
+    }
+    if (at < s.length) box.append(document.createTextNode(s.slice(at)));
+    return box;
+  }
+  // 一則或一則回覆附的圖：縮圖，點了開原圖。rid 是回覆的 id（該則本身的照片不帶）
+  function thumbs(id, rid, photos) {
+    var th = el("div", { class: "thumbs" });
+    photos.forEach(function (p) {
+      var src = API + "/photo?id=" + id + (rid ? "&r=" + rid : "") + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
+      th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: (rid ? "圖 " : "照片 ") + p.n, loading: "lazy" })));
+    });
+    return th;
+  }
+  // 回覆要附的圖：JPEG、PNG、WebP 而且不超過 3 MB 的照原檔送（截圖、曲線圖不失真）；其他的縮到長邊 2000 px 的 JPEG
+  function fit(file) {
+    if (TYPES[file.type] && file.size <= MAX_PHOTO_BYTES) return Promise.resolve(file);
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        var g = c.getContext("2d"); g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b && b.size <= MAX_PHOTO_BYTES ? resolve(b) : reject(new Error("「" + file.name + "」轉檔後還是超過 3 MB")); }, "image/jpeg", 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("「" + file.name + "」不是可以讀的圖片（只收 JPEG、PNG、WebP）")); };
+      img.src = url;
+    });
+  }
+  function addPhotos(id, files) {
+    var d = draft(id), list = Array.prototype.slice.call(files || []), room = MAX_PHOTOS - d.photos.length;
+    state.err = "";
+    if (list.length > room) { state.err = "一則回覆最多 " + MAX_PHOTOS + " 張圖。"; list = list.slice(0, Math.max(0, room)); }
+    return Promise.all(list.map(function (f) {
+      return fit(f).then(function (b) { d.photos.push({ blob: b, url: URL.createObjectURL(b) }); }, function (e) { state.err = e.message; });
+    })).then(function () { render(true); });
+  }
   function post(path, data) { return api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }); }
   function load() {
     return api("/feedback").then(function (d) { state.items = d.items || []; state.err = ""; }, function (e) { state.err = e.message; }).then(render);
   }
-  function render() {
+  // force：送出、選圖之後一定重畫；背景更新時正在打字就不重畫
+  function render(force) {
     var typing = document.activeElement && document.activeElement.tagName === "TEXTAREA" && document.activeElement.value;
-    if (typing) return;
+    if (typing && force !== true) return;
     var bar = document.getElementById("bar"), list = document.getElementById("list");
     var open = state.items.filter(function (x) { return x.status === "open"; }).length;
     bar.replaceChildren(
       el("button", { class: state.filter === "open" ? "on" : "", text: "等回覆（" + open + "）", onclick: function () { state.filter = "open"; render(); } }),
       el("button", { class: state.filter === "all" ? "on" : "", text: "全部（" + state.items.length + "）", onclick: function () { state.filter = "all"; render(); } }),
       el("button", { text: "重新整理", onclick: load }),
-      state.err ? el("span", { class: "err", text: state.err }) : null);
+      state.err ? el("span", { class: "err", text: state.err }) : "");
     var items = state.items.filter(function (x) { return state.filter === "all" || x.status === "open"; });
     list.replaceChildren();
     if (!items.length) list.append(el("div", { class: "muted", text: state.filter === "open" ? "目前沒有等回覆的。" : "還沒有任何回饋。" }));
@@ -88,30 +156,49 @@ details{font-size:13px;color:var(--muted)}
         el("span", { text: when(it.at) }), el("span", { text: it.author || "未署名" }),
         el("a", { href: "/slides/lab/" + it.page + (it.section ? "#" + it.section : ""), target: "_blank", rel: "noopener", text: it.page + (it.sectionTitle ? "：" + it.sectionTitle : "") }),
         el("span", { class: "badge " + (it.status === "open" ? "wait" : "done"), text: it.status === "open" ? "等回覆" : it.status === "closed" ? "已結束" : "已回覆" })));
-      card.append(el("div", { class: "text", text: it.body }));
-      if (it.photos.length) {
-        var th = el("div", { class: "thumbs" });
-        it.photos.forEach(function (p) {
-          var src = API + "/photo?id=" + it.id + "&n=" + p.n + "&t=" + encodeURIComponent(TOKEN);
-          th.append(el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src: src, alt: "照片 " + p.n, loading: "lazy" })));
-        });
-        card.append(th);
-      }
+      card.append(linked("text", it.body));
+      if (it.photos.length) card.append(thumbs(it.id, 0, it.photos));
       if (it.nas) card.append(el("details", {}, el("summary", { text: "NAS 檔名" }), el("div", { class: "text", text: it.nas })));
       if (it.ai) card.append(el("details", { open: "" }, el("summary", { text: "學生照著做的 AI 回答" }), el("div", { class: "text", text: it.ai })));
       it.replies.forEach(function (r) {
-        card.append(el("div", { class: "reply " + r.author }, el("div", { class: "who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), el("div", { class: "text", text: r.body })));
+        card.append(el("div", { class: "reply " + r.author }, el("div", { class: "who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), linked("text", r.body),
+          (r.photos || []).length ? thumbs(it.id, r.id, r.photos) : null));
       });
-      var ta = el("textarea", { placeholder: "以老師的身分回覆", maxlength: "4000" });
+      var d = draft(it.id);
+      var ta = el("textarea", { placeholder: "以老師的身分回覆（影片請貼連結）", maxlength: "4000", oninput: function () { d.text = ta.value; } });
+      ta.value = d.text;
+      var pick = el("label", { class: "pick" }, "附圖（JPEG、PNG、WebP，最多 " + MAX_PHOTOS + " 張）",
+        el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: "", onchange: function (e) { addPhotos(it.id, e.target.files); } }));
+      var picked = null;
+      if (d.photos.length) {
+        picked = el("div", { class: "thumbs picked" });
+        d.photos.forEach(function (p, i) {
+          picked.append(el("span", { class: "rm" }, el("img", { src: p.url, alt: "要附的圖 " + (i + 1) }),
+            el("button", { type: "button", "aria-label": "移除這張圖", text: "×", onclick: function () { URL.revokeObjectURL(p.url); d.photos.splice(i, 1); render(true); } })));
+        });
+      }
       var send = el("button", { class: "main", text: "回覆", onclick: function () {
         var body = ta.value.trim(); if (!body) return;
         send.disabled = true;
-        post("/reply", { id: it.id, body: body, author: "teacher" }).then(function () { ta.value = ""; return load(); }, function (e) { send.disabled = false; state.err = e.message; ta.blur(); render(); });
+        var req;
+        if (d.photos.length) {
+          var fd = new FormData();
+          fd.append("id", String(it.id)); fd.append("body", body); fd.append("author", "teacher");
+          d.photos.forEach(function (p, i) { fd.append("photo", p.blob, "reply" + (i + 1) + "." + (TYPES[p.blob.type] || "jpg")); });
+          req = api("/reply", { method: "POST", body: fd });
+        } else req = post("/reply", { id: it.id, body: body, author: "teacher" });
+        req.then(function () {
+          d.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+          delete drafts[it.id]; state.err = "";
+          return api("/feedback").then(function (x) { state.items = x.items || []; }, function (e) { state.err = e.message; }).then(function () { render(true); });
+        }, function (e) { send.disabled = false; state.err = e.message; render(true); });
       } });
       var flip = el("button", { text: it.status === "closed" ? "重新打開" : "標為已結束", onclick: function () {
         post("/status", { id: it.id, status: it.status === "closed" ? "open" : "closed" }).then(load);
       } });
-      card.append(ta, el("div", { class: "bar", style: "margin:8px 0 0" }, send, flip));
+      card.append(ta, pick);
+      if (picked) card.append(picked);
+      card.append(el("div", { class: "bar", style: "margin:8px 0 0" }, send, flip));
       list.append(card);
     });
   }

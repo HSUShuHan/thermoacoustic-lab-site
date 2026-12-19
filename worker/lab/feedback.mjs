@@ -1,7 +1,8 @@
 // 實驗室內部文件的回饋區：/api/lab/*
 // 頁面是 staticrypt 加密的靜態頁（public/slides/lab/），解開後的 HTML 內嵌一把 token；這裡只比對 token 的 SHA-256，
 // token 本身不在 repo 裡（repo 是公開的）。學生 token 可以讀寫該頁的回饋；管理 token（老師的清單頁與助理）可以讀全部、
-// 以老師或助理的身分回覆、改狀態。照片存 R2（CLASS_FILES），文字存 D1（CLASS_DB），schema 見 migrations/0018、0020。
+// 以老師或助理的身分回覆、改狀態。照片存 R2（CLASS_FILES），文字存 D1（CLASS_DB），schema 見 migrations/0018、0020、0021。
+// 老師與助理的回覆可以附圖（R2 鍵 labfb/<則>/r<回覆>/<n>）；學生的追問只有文字。
 // 通知信：新的提問與回報、學生在舊的一則底下追問，寄給老師；老師或助理回覆，寄給學生（表單留的信箱，
 // 沒留就用姓名查 lab_members）。學生的信箱只回給管理 token，不回給學生 token（那把 token 是全頁共用的）。
 import { fail, json, sha256 } from "../class/util.mjs";
@@ -30,14 +31,42 @@ async function roleOf(request, url) {
   return h === ADMIN_HASH ? "admin" : h === STUDENT_HASH ? "student" : null;
 }
 
+const photosOf = (row) => {
+  try { const p = JSON.parse(row?.photos ?? "[]"); return Array.isArray(p) ? p : []; } catch { return []; }
+};
+
+// 表單裡的照片欄：回傳 { files } 或 { error }（張數、格式、大小不合）
+function photoFiles(form, env) {
+  const files = form.getAll("photo").filter((f) => f && typeof f === "object" && "arrayBuffer" in f && f.size > 0);
+  if (files.length > MAX_PHOTOS) return { error: fail(400, "too_many", `一次最多 ${MAX_PHOTOS} 張照片。`) };
+  for (const f of files) {
+    if (!PHOTO_TYPES[f.type]) return { error: fail(400, "bad_photo", "照片只收 JPEG、PNG、WebP。") };
+    if (f.size > MAX_PHOTO_BYTES) return { error: fail(413, "photo_large", "有一張照片超過 3 MB。") };
+  }
+  if (files.length && !env.CLASS_FILES) return { error: fail(503, "no_storage", "照片儲存區還沒開通，請先只送文字。") };
+  return { files };
+}
+
+async function storePhotos(env, prefix, files) {
+  const photos = [];
+  for (const [i, f] of files.entries()) {
+    const key = `${prefix}/${i + 1}.${PHOTO_TYPES[f.type]}`;
+    await env.CLASS_FILES.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: f.type } });
+    photos.push({ n: i + 1, key, type: f.type, size: f.size });
+  }
+  return photos;
+}
+
 function shape(row, replies, role) {
-  let photos = [];
-  try { photos = JSON.parse(row.photos ?? "[]"); } catch {}
+  const photos = photosOf(row);
   return {
     id: row.id, at: row.created_at, page: row.page, section: row.section, sectionTitle: row.section_title,
     kind: row.kind, author: row.author, body: row.body, nas: row.nas_files, ai: row.ai_answer,
     photos: photos.map((p) => ({ n: p.n, size: p.size })), status: row.status,
-    replies: replies.filter((r) => r.feedback_id === row.id).map((r) => ({ at: r.created_at, author: r.author, body: r.body })),
+    // 回覆的圖：GET /photo?id=<則>&r=<回覆的 id>&n=<張>
+    replies: replies.filter((r) => r.feedback_id === row.id).map((r) => ({
+      id: r.id, at: r.created_at, author: r.author, body: r.body, photos: photosOf(r).map((p) => ({ n: p.n, size: p.size })),
+    })),
     ...(role === "admin" ? { email: row.email ?? null } : {}),
   };
 }
@@ -109,7 +138,7 @@ function notifyFollowUp(ctx, env, row, text) {
 }
 
 // 老師或助理回覆：寄給學生。回傳寄到哪裡、有沒有寄成，回覆的人看得到
-async function notifyStudent(env, row, author, text) {
+async function notifyStudent(env, row, author, text, nphotos = 0) {
   let to = row.email;
   if (!to && row.author) {
     const m = await env.CLASS_DB.prepare("SELECT email FROM lab_members WHERE name = ? AND active = 1").bind(row.author).first();
@@ -123,11 +152,12 @@ async function notifyStudent(env, row, author, text) {
       text: [
         `${WHO[author] ?? "老師"}回覆了你在實驗室頁面送出的${KINDS[row.kind] ?? "回饋"}。`,
         "", "回覆：", text,
+        nphotos ? `\n這則回覆附了 ${nphotos} 張圖，請到頁面的「紀錄」看。` : null,
         "", "你原本寫的：", String(row.body ?? "").slice(0, 400),
         "", `看全部紀錄或繼續回覆：${SITE}/slides/lab/${row.page}`,
         "（打開頁面，按右下角的「回饋／提問」，再按「紀錄」。）",
         "", "這封信由實驗室網站自動寄出，寄件人是老師的信箱。",
-      ].join("\n"),
+      ].filter((x) => x !== null).join("\n"),
     });
     return r?.sent ? { mailed: true } : { mailed: false, why: r?.skipped ?? "沒有寄出" };
   } catch (e) {
@@ -147,13 +177,8 @@ async function create(request, env, ctx) {
   if (!body) return fail(400, "empty", "請寫下內容。");
   const email = clip(form.get("email"), 120).toLowerCase();
   if (email && !EMAIL_RE.test(email)) return fail(400, "bad_email", "信箱的格式不對；不想留可以清空。");
-  const files = form.getAll("photo").filter((f) => f && typeof f === "object" && "arrayBuffer" in f && f.size > 0);
-  if (files.length > MAX_PHOTOS) return fail(400, "too_many", `一次最多 ${MAX_PHOTOS} 張照片。`);
-  for (const f of files) {
-    if (!PHOTO_TYPES[f.type]) return fail(400, "bad_photo", "照片只收 JPEG、PNG、WebP。");
-    if (f.size > MAX_PHOTO_BYTES) return fail(413, "photo_large", "有一張照片超過 3 MB。");
-  }
-  if (files.length && !env.CLASS_FILES) return fail(503, "no_storage", "照片儲存區還沒開通，請先只送文字。");
+  const { files, error } = photoFiles(form, env);
+  if (error) return error;
   const now = Date.now();
   const recent = await env.CLASS_DB.prepare("SELECT COUNT(*) AS n FROM lab_feedback WHERE created_at > ?").bind(now - 3600e3).first();
   if ((recent?.n ?? 0) >= MAX_PER_HOUR) return fail(429, "busy", "這一小時送出的則數太多，請稍後再送，或直接找老師。");
@@ -171,19 +196,29 @@ async function create(request, env, ctx) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(now, row.page, row.section, row.section_title, row.kind, row.author, row.body, row.nas_files, row.ai_answer, email || null).run();
   const id = ins.meta.last_row_id;
-  const photos = [];
-  for (const [i, f] of files.entries()) {
-    const key = `labfb/${id}/${i + 1}.${PHOTO_TYPES[f.type]}`;
-    await env.CLASS_FILES.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: f.type } });
-    photos.push({ n: i + 1, key, type: f.type, size: f.size });
-  }
+  const photos = await storePhotos(env, `labfb/${id}`, files);
   if (photos.length) await env.CLASS_DB.prepare("UPDATE lab_feedback SET photos = ? WHERE id = ?").bind(JSON.stringify(photos), id).run();
   notify(ctx, env, { ...row, nphotos: photos.length });
   return json({ ok: true, id, photos: photos.length });
 }
 
+// 回覆的內容：JSON（{id, body, author, status, notify}，只有文字），或 multipart 表單（同名的欄位，另加 photo 檔案）。
+// 附圖只給管理 token（老師、助理）；學生的追問只有文字。
 async function reply(request, env, role, ctx) {
-  const b = await request.json().catch(() => null);
+  let b, files = [];
+  if ((request.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BYTES) return fail(413, "too_large", "一次送出的照片太大，請少傳幾張。");
+    const form = await request.formData().catch(() => null);
+    if (!form) return fail(400, "bad_form", "表單讀不到，請再送一次。");
+    const s = (k) => (typeof form.get(k) === "string" ? form.get(k) : undefined);
+    b = { id: s("id"), body: s("body"), author: s("author"), status: s("status"), notify: ["false", "0"].includes(s("notify")) ? false : undefined };
+    const got = photoFiles(form, env);
+    if (got.error) return got.error;
+    files = got.files;
+    if (files.length && role !== "admin") return fail(403, "forbidden", "追問只能送文字；照片請用「新增」送出。");
+  } else {
+    b = await request.json().catch(() => null);
+  }
   const id = Number(b?.id);
   const body = clip(b?.body, 4000);
   if (!Number.isInteger(id) || !body) return fail(400, "bad_reply", "請寫下回覆內容。");
@@ -191,15 +226,18 @@ async function reply(request, env, role, ctx) {
     "SELECT id, page, section, section_title, kind, author, body, email FROM lab_feedback WHERE id = ?").bind(id).first();
   if (!row) return fail(404, "not_found", "找不到這一則。");
   const author = role === "admin" ? (b.author === "assistant" ? "assistant" : "teacher") : "student";
-  await env.CLASS_DB.prepare("INSERT INTO lab_feedback_replies (feedback_id, created_at, author, body) VALUES (?, ?, ?, ?)")
+  const ins = await env.CLASS_DB.prepare("INSERT INTO lab_feedback_replies (feedback_id, created_at, author, body) VALUES (?, ?, ?, ?)")
     .bind(id, Date.now(), author, body).run();
+  const rid = ins.meta.last_row_id;
+  const photos = await storePhotos(env, `labfb/${id}/r${rid}`, files);
+  if (photos.length) await env.CLASS_DB.prepare("UPDATE lab_feedback_replies SET photos = ? WHERE id = ?").bind(JSON.stringify(photos), rid).run();
   // 老師或助理回覆後標成已回覆；學生再追問就重新打開
   const status = role === "admin" ? (["open", "answered", "closed"].includes(b.status) ? b.status : "answered") : "open";
   await env.CLASS_DB.prepare("UPDATE lab_feedback SET status = ? WHERE id = ?").bind(status, id).run();
   if (role !== "admin") { notifyFollowUp(ctx, env, row, body); return json({ ok: true, status }); }
   // 管理端可以帶 notify: false 不寄信（例如只是補記一筆）
-  const mail = b.notify === false ? { mailed: false, why: "這次指定不寄信" } : await notifyStudent(env, row, author, body);
-  return json({ ok: true, status, ...mail });
+  const mail = b.notify === false ? { mailed: false, why: "這次指定不寄信" } : await notifyStudent(env, row, author, body, photos.length);
+  return json({ ok: true, status, reply: rid, photos: photos.length, ...mail });
 }
 
 async function setStatus(request, env) {
@@ -210,11 +248,19 @@ async function setStatus(request, env) {
   return json({ ok: true });
 }
 
+// 該則的照片：?id=<則>&n=<張>；回覆的圖：?id=<則>&r=<回覆的 id>&n=<張>
 async function photo(env, url) {
   const id = Number(url.searchParams.get("id")), n = Number(url.searchParams.get("n"));
-  const row = Number.isInteger(id) ? await env.CLASS_DB.prepare("SELECT photos FROM lab_feedback WHERE id = ?").bind(id).first() : null;
-  let p = null;
-  try { p = JSON.parse(row?.photos ?? "[]").find((x) => x.n === n); } catch {}
+  const r = url.searchParams.get("r");
+  let row = null;
+  if (Number.isInteger(id)) {
+    row = r === null
+      ? await env.CLASS_DB.prepare("SELECT photos FROM lab_feedback WHERE id = ?").bind(id).first()
+      : Number.isInteger(Number(r))
+        ? await env.CLASS_DB.prepare("SELECT photos FROM lab_feedback_replies WHERE id = ? AND feedback_id = ?").bind(Number(r), id).first()
+        : null;
+  }
+  const p = photosOf(row).find((x) => x.n === n) ?? null;
   const obj = p && env.CLASS_FILES ? await env.CLASS_FILES.get(p.key) : null;
   if (!obj) return fail(404, "not_found", "找不到這張照片。");
   return new Response(obj.body, { headers: { "content-type": p.type, "cache-control": "private, max-age=86400" } });
