@@ -560,9 +560,12 @@
     head.append(el("button", { class: "lfb-size", type: "button", text: size.max ? "還原大小" : "放大",
       onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); size.max = !size.max; store.set("lfb-size", JSON.stringify(size)); applySize(); render(); } }));
     head.append(el("button", { class: "lfb-x", type: "button", "aria-label": "關閉", text: "×", onclick: function () { var f = panel.querySelector("form"); if (f) keep(f); toggle(false); } }));
+    // 每分鐘自動更新時整個面板會重畫，捲到哪裡要留住，不然讀到一半會跳回最上面
+    var was = panel.querySelector(".lfb-body"), top = soft === true && was ? was.scrollTop : 0;
     var body = el("div", { class: "lfb-body" }, state.tab === "new" ? renderNew() : state.tab === "list" ? renderList() : renderTools());
     panel.replaceChildren(grip, head, body);
     applySize();
+    if (top) body.scrollTop = top;
   }
 
   // ---------- 每一節標題下面的兩個按鈕 ----------
