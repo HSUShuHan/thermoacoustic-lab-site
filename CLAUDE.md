@@ -173,7 +173,7 @@ LAB_FEEDBACK_TOKEN=<學生 token> node scripts/protect-html.mjs <單檔 html> --
   --password <實驗室密碼> --page-title "熱聲實驗室 內部文件" --instructions "請輸入實驗室密碼" --lab-feedback <代號>
 ```
 
-- `--lab-feedback <代號>` 在加密前把回饋區（`scripts/lib/lab-feedback-widget.html`）插進頁面最後：右下角「回饋／提問」可打字、傳照片、看回覆；每一節標題下有「回報這一節」與「複製給 AI」。代號就是網址最後一段，也是資料庫裡的頁面代號。
+- `--lab-feedback <代號>` 在加密前把回饋區（`scripts/lib/lab-feedback-widget.html`）插進頁面最後：右下角「回饋／提問」可打字、傳照片、看回覆；每一節標題下有「回報這一節」與「複製給 AI」；「紀錄」裡每一串對話下有「複製這一串給 AI」（帶同一組回答規則）。代號就是網址最後一段，也是資料庫裡的頁面代號。
 - 老師的清單頁 `/slides/lab/feedback-admin`（來源 `scripts/lib/lab-feedback-admin.html`）：改用 `--lab-admin`、環境變數 `LAB_FEEDBACK_ADMIN_TOKEN`；密碼和實驗室密碼不同，由 PI 指定，存在本機的 `feedback.json`（`adminPagePassword`）。
 - 兩把 token 與清單頁密碼存在本機 `~/.config/thermoacoustic-lab/feedback.json`，**不進 repo**；`worker/lab/feedback.mjs` 只存它們的 SHA-256。要換 token：產生新的、改 worker 裡的兩個雜湊常數、所有 lab 頁面重新加密。
 - API 在 `worker/lab/feedback.mjs`（`/api/lab/*`）；文字存 D1 的 `lab_feedback`、`lab_feedback_replies`（migration 0018），照片存 R2（鍵 `labfb/<id>/<n>`）。新的提問與回報會用課堂系統連接的 Gmail 寄通知給老師。

@@ -266,6 +266,19 @@
     parts.push("【我的問題】\n（請在這裡寫下你的問題）");
     return parts.join("\n\n");
   }
+  // 「紀錄」裡的一串對話（給 AI 用）：回答規則照舊帶上；老師和助理的回覆與須知同樣不可更改
+  var WHO_AI = { teacher: "老師", assistant: "實驗室助理", student: "我" };
+  function threadForAI(it) {
+    var rules = rulesText(), parts = [PREFACE];
+    if (rules) parts.push("【一定要守的規則（須知原文）】\n" + rules);
+    var lines = ["我（" + (KIND[it.kind] || it.kind) + "，" + when(it.at) + "）：\n" + it.body];
+    if (it.photos.length) lines.push("（這一則附了 " + it.photos.length + " 張照片，沒有包含在這裡。）");
+    it.replies.forEach(function (r) { lines.push((WHO_AI[r.author] || r.author) + "（" + when(r.at) + "）：\n" + r.body); });
+    parts.push("【我在實驗室回饋區的一串對話" + (it.sectionTitle ? "，關於「" + it.sectionTitle + "」" : "") + "】\n" +
+      "老師和實驗室助理的回覆和須知一樣要照做，請不要更改，也不要補上沒有寫的操作。\n\n" + lines.join("\n\n"));
+    parts.push("【我的問題】\n（請在這裡寫下你的問題）");
+    return parts.join("\n\n");
+  }
   function copy(text, btn) {
     var done = function (ok) {
       var old = btn.textContent;
@@ -467,6 +480,9 @@
       it.replies.forEach(function (r) {
         card.append(el("div", { class: "lfb-reply " + r.author }, el("div", { class: "lfb-who", text: (WHO[r.author] || r.author) + "　" + when(r.at) }), el("div", { class: "lfb-text", text: r.body })));
       });
+      var ai = el("button", { class: "lfb-btn2", type: "button", text: "複製這一串給 AI", style: "margin-top:8px;font-size:13px;padding:4px 10px",
+        onclick: function () { copy(threadForAI(it), ai); } });
+      card.append(el("div", {}, ai));
       var ta = el("textarea", { placeholder: "補充或追問", maxlength: "4000" });
       var btn = el("button", { class: "lfb-btn2", type: "button", text: "送出", onclick: function () { follow(it.id, ta, btn); } });
       card.append(el("div", { class: "lfb-follow" }, ta, btn));
@@ -476,7 +492,7 @@
   }
   function renderTools() {
     var box = el("div");
-    box.append(el("p", { class: "lfb-hint", text: "把須知貼給你自己的 AI（ChatGPT、Gemini 等）時，用下面的按鈕。內容前面會自動帶上回答規則和「一定要守的」那一節，AI 才不會自己編步驟。每一節標題下面也有「複製給 AI」。圖不能和文字一次複製，所以複製文字之後會出現「圖 1、圖 2…」的按鈕，一張一張按、一張一張貼到 AI。" }));
+    box.append(el("p", { class: "lfb-hint", text: "把須知貼給你自己的 AI（ChatGPT、Gemini 等）時，用下面的按鈕。內容前面會自動帶上回答規則和「一定要守的」那一節，AI 才不會自己編步驟。每一節標題下面也有「複製給 AI」；老師和助理的回覆在「紀錄」裡，每一串下面有「複製這一串給 AI」。圖不能和文字一次複製，所以複製文字之後會出現「圖 1、圖 2…」的按鈕，一張一張按、一張一張貼到 AI。" }));
     var figBox = el("div", { style: "margin-top:10px" });
     var b1 = el("button", { class: "lfb-btn2", type: "button", text: "複製整份須知（給 AI）", onclick: function () {
       var w = whole(); copy(w.text, b1);
