@@ -2,7 +2,7 @@
 // 頁面是 staticrypt 加密的靜態頁（public/slides/lab/），解開後的 HTML 內嵌一把 token；這裡只比對 token 的 SHA-256，
 // token 本身不在 repo 裡（repo 是公開的）。學生 token 可以讀寫該頁的回饋；管理 token（老師的清單頁與助理）可以讀全部、
 // 以老師或助理的身分回覆、改狀態。照片存 R2（CLASS_FILES），文字存 D1（CLASS_DB），schema 見 migrations/0018、0020、0021。
-// 老師與助理的回覆可以附圖（R2 鍵 labfb/<則>/r<回覆>/<n>）；學生的追問只有文字。
+// 回覆可以附圖（R2 鍵 labfb/<則>/r<回覆>/<n>）：老師、助理的回覆和學生的追問都可以。
 // 通知信：新的提問與回報、學生在舊的一則底下追問，寄給老師；老師或助理回覆，寄給學生（表單留的信箱，
 // 沒留就用姓名查 lab_members）。學生的信箱只回給管理 token，不回給學生 token（那把 token 是全頁共用的）。
 import { fail, json, sha256 } from "../class/util.mjs";
@@ -118,7 +118,7 @@ function notify(ctx, env, row) {
 }
 
 // 學生在舊的一則底下追問：寄給老師（追問裡可能是事故，不能等人回頁面才看到）
-function notifyFollowUp(ctx, env, row, text) {
+function notifyFollowUp(ctx, env, row, text, nphotos = 0) {
   const to = (env.TEACHER_EMAILS ?? "").split(",")[0]?.trim();
   if (!to) return;
   ctx.waitUntil((async () => {
@@ -129,9 +129,11 @@ function notifyFollowUp(ctx, env, row, text) {
         text: [
           `學生在原本的${KINDS[row.kind] ?? "回饋"}底下補了一則，狀態已改回「等回覆」。`,
           `頁面：${SITE}/slides/lab/${row.page}${row.section ? "#" + row.section : ""}`,
-          "", "追問：", text, "", "原本寫的：", String(row.body ?? "").slice(0, 600),
+          "", "追問：", text,
+          nphotos ? `\n這則追問附了 ${nphotos} 張照片，請到清單頁看。` : null,
+          "", "原本寫的：", String(row.body ?? "").slice(0, 600),
           "", `清單頁：${SITE}/slides/lab/feedback-admin`,
-        ].join("\n"),
+        ].filter((x) => x !== null).join("\n"),
       });
     } catch {}
   })());
@@ -203,7 +205,7 @@ async function create(request, env, ctx) {
 }
 
 // 回覆的內容：JSON（{id, body, author, status, notify}，只有文字），或 multipart 表單（同名的欄位，另加 photo 檔案）。
-// 附圖只給管理 token（老師、助理）；學生的追問只有文字。
+// 學生的追問也可以附圖；只有照片沒有字時，內容記成「（照片）」。
 async function reply(request, env, role, ctx) {
   let b, files = [];
   if ((request.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
@@ -215,12 +217,11 @@ async function reply(request, env, role, ctx) {
     const got = photoFiles(form, env);
     if (got.error) return got.error;
     files = got.files;
-    if (files.length && role !== "admin") return fail(403, "forbidden", "追問只能送文字；照片請用「新增」送出。");
   } else {
     b = await request.json().catch(() => null);
   }
   const id = Number(b?.id);
-  const body = clip(b?.body, 4000);
+  const body = clip(b?.body, 4000) || (files.length ? "（照片）" : "");
   if (!Number.isInteger(id) || !body) return fail(400, "bad_reply", "請寫下回覆內容。");
   const row = await env.CLASS_DB.prepare(
     "SELECT id, page, section, section_title, kind, author, body, email FROM lab_feedback WHERE id = ?").bind(id).first();
@@ -234,7 +235,7 @@ async function reply(request, env, role, ctx) {
   // 老師或助理回覆後標成已回覆；學生再追問就重新打開
   const status = role === "admin" ? (["open", "answered", "closed"].includes(b.status) ? b.status : "answered") : "open";
   await env.CLASS_DB.prepare("UPDATE lab_feedback SET status = ? WHERE id = ?").bind(status, id).run();
-  if (role !== "admin") { notifyFollowUp(ctx, env, row, body); return json({ ok: true, status }); }
+  if (role !== "admin") { notifyFollowUp(ctx, env, row, body, photos.length); return json({ ok: true, status, photos: photos.length }); }
   // 管理端可以帶 notify: false 不寄信（例如只是補記一筆）
   const mail = b.notify === false ? { mailed: false, why: "這次指定不寄信" } : await notifyStudent(env, row, author, body, photos.length);
   return json({ ok: true, status, reply: rid, photos: photos.length, ...mail });

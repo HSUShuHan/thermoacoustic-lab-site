@@ -57,6 +57,9 @@
 .lfb-follow{display:flex;gap:6px;margin-top:8px}
 .lfb-more,.lfb-jump{font-size:13px;padding:4px 10px;margin:6px 6px 0 0}
 .lfb-follow textarea{min-height:40px;height:40px;flex:1}
+.lfb-follow .lfb-btn2{flex:none;white-space:nowrap}
+.lfb-body label.lfb-pick{display:inline-flex;align-items:center;margin:0;font-weight:400;font-size:inherit;position:relative;overflow:hidden}
+.lfb-pick input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
 .lfb-tools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px;font-family:Inter,"Noto Sans TC",system-ui,sans-serif}
 .lfb-tools button{border:1px solid #9ca3af;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:400;padding:2px 10px;cursor:pointer;opacity:.8}
 .lfb-tools button:hover{opacity:1}
@@ -401,14 +404,37 @@
       return load();
     }, function (e) { state.busy = false; state.msg = { err: true, text: e.message }; render(); });
   }
-  function follow(id, ta, btn) {
-    var body = ta.value.trim();
-    if (!body) return;
-    btn.disabled = true;
-    api("/reply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, body: body }) })
-      .then(load, function (e) { btn.disabled = false; alertMsg(e.message); });
+  // 每一串還沒送出的追問：{ text, photos: [{ blob, url }], err }，面板重畫時不會掉
+  var drafts = {};
+  function draft(id) { return drafts[id] || (drafts[id] = { text: "", photos: [], err: "" }); }
+  function addFollowPhotos(id, files) {
+    var d = draft(id), list = Array.prototype.slice.call(files || []), room = 6 - d.photos.length;
+    d.err = "";
+    if (list.length > room) { d.err = "一次最多 6 張照片。"; list = list.slice(0, Math.max(0, room)); }
+    return Promise.all(list.map(function (f) {
+      return shrink(f).then(function (b) { d.photos.push({ blob: b, url: URL.createObjectURL(b) }); },
+        function (e) { d.err = e.message; });
+    })).then(render);
   }
-  function alertMsg(t) { state.msg = { err: true, text: t }; render(); }
+  // 追問：只有文字送 JSON；有附圖改送 multipart 表單
+  function follow(id, ta, btn) {
+    var d = draft(id), body = ta.value.trim(), opt;
+    if (!body && !d.photos.length) return;
+    btn.disabled = true; d.err = "";
+    if (d.photos.length) {
+      var fd = new FormData();
+      fd.append("id", String(id)); fd.append("body", body);
+      d.photos.forEach(function (p, i) { fd.append("photo", p.blob, "photo" + (i + 1) + ".jpg"); });
+      opt = { method: "POST", body: fd };
+    } else {
+      opt = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, body: body }) };
+    }
+    api("/reply", opt).then(function () {
+      d.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+      delete drafts[id];
+      return load();
+    }, function (e) { d.err = e.message; render(); });
+  }
 
   // ---------- 畫面 ----------
   var mini = false;
@@ -533,9 +559,22 @@
       var ai = el("button", { class: "lfb-btn2", type: "button", text: "複製這一串給 AI", style: "margin-top:8px;font-size:13px;padding:4px 10px",
         onclick: function () { copy(threadForAI(it), ai); } });
       card.append(el("div", {}, ai));
-      var ta = el("textarea", { placeholder: "補充或追問", maxlength: "4000" });
+      var d = drafts[it.id] || { text: "", photos: [], err: "" };
+      var ta = el("textarea", { placeholder: "補充或追問", maxlength: "4000", oninput: function () { draft(it.id).text = ta.value; } });
+      ta.value = d.text;
       var btn = el("button", { class: "lfb-btn2", type: "button", text: "送出", onclick: function () { follow(it.id, ta, btn); } });
-      card.append(el("div", { class: "lfb-follow" }, ta, btn));
+      var pick = el("label", { class: "lfb-btn2 lfb-pick", title: "附照片，最多 6 張" }, "附圖",
+        el("input", { type: "file", accept: "image/*", multiple: true, onchange: function (e) { addFollowPhotos(it.id, e.target.files); } }));
+      card.append(el("div", { class: "lfb-follow" }, ta, pick, btn));
+      if (d.photos.length) {
+        var th = el("div", { class: "lfb-thumbs" });
+        d.photos.forEach(function (p, i) {
+          th.append(el("span", { class: "lfb-rm" }, el("img", { src: p.url, alt: "照片 " + (i + 1) }),
+            el("button", { type: "button", "aria-label": "移除這張照片", text: "×", onclick: function () { URL.revokeObjectURL(p.url); d.photos.splice(i, 1); render(); } })));
+        });
+        card.append(th);
+      }
+      if (d.err) card.append(el("div", { class: "lfb-msg err", text: d.err }));
       box.append(card);
     });
     return box;
