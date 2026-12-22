@@ -441,6 +441,32 @@
   var fab = el("button", { id: "lfb-fab", type: "button", title: "回饋／提問", "aria-label": "回饋／提問", onclick: function () { toggle(!state.open); } });
   var panel = el("div", { id: "lfb-panel", hidden: true, role: "dialog", "aria-label": "回饋區" });
   root.append(panel, fab);
+  // ---------- 照片也可以貼上（Ctrl+V）或拖進來：在某一串裡就附到那一串的追問，否則附到「新增」的表單 ----------
+  function images(dt) {
+    var out = [], i, f;
+    if (!dt) return out;
+    for (i = 0; i < (dt.files || []).length; i++) if (/^image\//.test(dt.files[i].type)) out.push(dt.files[i]);
+    if (!out.length) for (i = 0; i < (dt.items || []).length; i++)
+      if (dt.items[i].kind === "file" && /^image\//.test(dt.items[i].type) && (f = dt.items[i].getAsFile())) out.push(f);
+    return out;
+  }
+  function hasFiles(dt) { return !!dt && Array.prototype.indexOf.call(dt.types || [], "Files") >= 0; }
+  function attach(target, files) {
+    var card = target && target.closest ? target.closest("[data-lfb-thread]") : null, f = panel.querySelector("form");
+    if (card) return addFollowPhotos(Number(card.getAttribute("data-lfb-thread")), files);
+    if (state.tab === "new" && f) { keep(f); return addPhotos(files); }
+  }
+  panel.addEventListener("paste", function (e) {
+    var cd = e.clipboardData, files = images(cd);
+    if (!files.length || (cd.getData("text/plain") || "").trim()) return;     // 同時有文字（例如從 Excel 複製）就照一般貼文字
+    e.preventDefault(); attach(e.target, files);
+  });
+  panel.addEventListener("dragover", function (e) { if (hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  panel.addEventListener("drop", function (e) {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();                                                       // 不讓瀏覽器把頁面換成那張圖
+    var files = images(e.dataTransfer); if (files.length) attach(e.target, files);
+  });
   // ---------- 視窗大小：拖左上角（手機拖上緣）調整，或按「放大」；大小記在這台裝置上 ----------
   var grip = el("div", { id: "lfb-grip", title: "拖曳調整視窗大小", "aria-label": "拖曳調整視窗大小" });
   var narrow = function () { return window.innerWidth <= 560; };
@@ -502,7 +528,7 @@
     mail.value = state.email != null ? state.email : (store.get("lfb-email") || ""); f.append(mail);
     f.append(el("label", {}, "內容", el("span", { class: "lfb-hint", text: state.kind === "report" ? "　寫下那幾筆的數字、檔名、你看到的情況" : "" })));
     var ta = el("textarea", { name: "body", maxlength: "4000", required: true }); ta.value = state.draft || ""; f.append(ta);
-    f.append(el("label", {}, "照片", el("span", { class: "lfb-hint", text: "　接線、儀器畫面、感測器編號，最多 6 張" })));
+    f.append(el("label", {}, "照片", el("span", { class: "lfb-hint", text: "　接線、儀器畫面、感測器編號，最多 6 張。也可以直接貼上（Ctrl+V）或把圖片拖進這個視窗" })));
     f.append(el("input", { type: "file", accept: "image/*", multiple: true, onchange: function (e) { keep(f); addPhotos(e.target.files); } }));
     if (state.photos.length) {
       var th = el("div", { class: "lfb-thumbs" });
@@ -535,7 +561,7 @@
     var KEEP = 3, last = function (it) { return it.replies.length ? it.replies[it.replies.length - 1].at : it.at; };
     state.full = state.full || {};
     state.items.slice().sort(function (a, b) { return last(b) - last(a); }).forEach(function (it) {
-      var card = el("div", { class: "lfb-card" });
+      var card = el("div", { class: "lfb-card", "data-lfb-thread": it.id });
       var meta = el("div", { class: "lfb-meta" },
         el("span", { class: "lfb-badge" + (it.kind === "report" ? " report" : ""), text: KIND[it.kind] || it.kind }),
         el("span", { text: when(it.at) }), it.author ? el("span", { text: it.author }) : null,
@@ -560,10 +586,10 @@
         onclick: function () { copy(threadForAI(it), ai); } });
       card.append(el("div", {}, ai));
       var d = drafts[it.id] || { text: "", photos: [], err: "" };
-      var ta = el("textarea", { placeholder: "補充或追問", maxlength: "4000", oninput: function () { draft(it.id).text = ta.value; } });
+      var ta = el("textarea", { placeholder: "補充或追問（圖片可以直接貼上或拖進來）", maxlength: "4000", oninput: function () { draft(it.id).text = ta.value; } });
       ta.value = d.text;
       var btn = el("button", { class: "lfb-btn2", type: "button", text: "送出", onclick: function () { follow(it.id, ta, btn); } });
-      var pick = el("label", { class: "lfb-btn2 lfb-pick", title: "附照片，最多 6 張" }, "附圖",
+      var pick = el("label", { class: "lfb-btn2 lfb-pick", title: "附照片，最多 6 張；也可以在這一串貼上（Ctrl+V）或把圖片拖進來" }, "附圖",
         el("input", { type: "file", accept: "image/*", multiple: true, onchange: function (e) { addFollowPhotos(it.id, e.target.files); } }));
       card.append(el("div", { class: "lfb-follow" }, ta, pick, btn));
       if (d.photos.length) {
