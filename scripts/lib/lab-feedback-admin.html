@@ -3,11 +3,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>實驗室回饋區：老師的清單</title>
-<!-- 老師看全部回饋、回覆、改狀態的頁面。__LAB_ADMIN_TOKEN__ 由 scripts/protect-html.mjs --lab-admin 代換，
-     只存在加密後的頁面裡。API 見 worker/lab/feedback.mjs。 -->
+<!-- 老師看全部回饋、回覆、改狀態的頁面，另有「任務總覽」：每位學生被交辦的任務做到哪一步、現在等誰。
+     __LAB_ADMIN_TOKEN__ 由 scripts/protect-html.mjs --lab-admin 代換，只存在加密後的頁面裡。
+     API 見 worker/lab/feedback.mjs（回饋）與 worker/lab/tasks.mjs（任務）。 -->
 <style>
 :root{--bg:#f9fafb;--card:#fff;--fg:#1f2937;--muted:#6b7280;--line:#d1d5db;--accent:#1e3a5f;--teacher:#fef3c7;--ai:#eef2ff;--soft:#f3f4f6}
-@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111827;--fg:#e5e7eb;--muted:#9ca3af;--line:#374151;--accent:#93c5fd;--teacher:#4a3c12;--ai:#1e1b4b;--soft:#1f2937}}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111827;--fg:#e5e7eb;--muted:#9ca3af;--line:#374151;--accent:#93c5fd;--teacher:#4a3c12;--ai:#1e1b4b;--soft:#1f2937;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,"Noto Sans TC",system-ui,sans-serif;font-size:15px;line-height:1.6}
 main{max-width:860px;margin:0 auto;padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -37,9 +38,36 @@ textarea{width:100%;min-height:64px;font:inherit;color:inherit;background:var(--
 details{font-size:13px;color:var(--muted)}
 .muted{color:var(--muted);font-size:13px}
 .err{color:#dc2626}
+.tabs{margin:12px 0 0;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.tabs button{font-weight:600;padding:8px 16px}
+.tabs button.on{background:var(--accent);color:var(--bg)}
+.hint{margin-top:10px}
+input[type=text],input[type=date],select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:0;max-width:100%}
+.link{border:0;border-radius:0;background:none;padding:0;color:var(--accent);text-decoration:underline}
+.thead{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ttitle{font-size:17px;overflow-wrap:anywhere}
+.now{margin:6px 0 4px;font-weight:600;overflow-wrap:anywhere}
+.prog{display:flex;gap:10px;align-items:center;margin:4px 0 8px}
+.pbar{flex:1;height:8px;border-radius:999px;background:var(--soft);overflow:hidden}
+.pbar i{display:block;height:100%;border-radius:999px;background:var(--accent)}
+.steps{margin-top:10px;border-top:1px solid var(--line)}
+.step{padding:8px 0;border-bottom:1px solid var(--line)}
+.srow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.srow + .srow{margin-top:6px}
+.srow input[type=text]{flex:1 1 160px}
+.srow.add input[type=text]{flex-basis:200px}
+.srow a{color:var(--accent);font-size:13px}
+.mark{width:1.8em;color:var(--muted)}
+.stitle{flex:1;min-width:0;overflow-wrap:anywhere}
+.step.doing .stitle{font-weight:600}
+.step.done .stitle,.step.skipped .stitle{color:var(--muted)}
+.step.skipped .stitle{text-decoration:line-through}
+.field{display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+.field input,.field select,.field textarea{display:block;width:100%;margin-top:2px;font-size:15px;color:var(--fg)}
 </style></head><body><main>
 <h1>實驗室回饋區</h1>
-<div class="muted">學生在量測須知與回饋頁送出的內容。黃底是老師的回覆，藍底是助理（AI）的回覆。</div>
+<div class="bar tabs" id="tabs"></div>
+<div class="muted hint" id="hint"></div>
 <div class="bar" id="bar"></div>
 <div id="list"></div>
 </main>
@@ -51,7 +79,23 @@ details{font-size:13px;color:var(--muted)}
   var WHO = { teacher: "老師", assistant: "助理（AI）", student: "學生" };
   var TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
   var MAX_PHOTOS = 6, MAX_PHOTO_BYTES = 3e6;
-  var state = { items: [], filter: "open", err: "" };
+  var STEP = { todo: "待做", doing: "進行中", done: "完成", skipped: "略過" };
+  var TASK = { active: "進行中", paused: "暫停", done: "結束" };
+  var WAIT = { reply: "等助理／老師回覆", student: "等學生", none: "—" };
+  var HINT = {
+    tasks: "每位學生被交辦的任務做到哪一步、現在等誰。學生看不到這一頁。",
+    feedback: "學生在量測須知與回饋頁送出的內容。黃底是老師的回覆，藍底是助理（AI）的回覆。",
+  };
+  // tab：tasks（任務總覽）或 feedback（回饋）；pages：回饋只看某個任務的頁面 { title, codes }；jump：重畫後捲到這一則；
+  // open：展開步驟的任務；edit：正在編輯的任務 { id（0 是新增）, v: 各欄位 }
+  var state = { items: [], tasks: [], filter: "open", err: "", tab: "tasks", pages: null, jump: 0, open: {}, edit: null };
+  var adds = {};     // 每個任務還沒送出的新步驟：{ title, link }
+  try { if (localStorage.getItem("lab-admin-tab") === "feedback") state.tab = "feedback"; } catch (e) {}
+  function setTab(tab) {
+    state.tab = tab;
+    try { localStorage.setItem("lab-admin-tab", tab); } catch (e) {}
+    render(true);
+  }
   var drafts = {};   // 每一則還沒送出的回覆：{ text, photos: [{ blob, url }] }，重畫時不會掉
   function draft(id) { return drafts[id] || (drafts[id] = { text: "", photos: [] }); }
   function el(tag, attrs) {
@@ -132,25 +176,166 @@ details{font-size:13px;color:var(--muted)}
     })).then(function () { render(true); });
   }
   function post(path, data) { return api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }); }
-  function load() {
-    return api("/feedback").then(function (d) { state.items = d.items || []; state.err = ""; }, function (e) { state.err = e.message; }).then(render);
+  // 回饋與任務各讀各的：其中一邊失敗（例如任務的資料表還沒建）不影響另一邊
+  function load(force) {
+    var errs = [];
+    return Promise.all([
+      api("/feedback").then(function (d) { state.items = d.items || []; }, function (e) { errs.push(e.message); }),
+      api("/tasks").then(function (d) { state.tasks = d.tasks || []; }, function (e) { errs.push("任務總覽：" + e.message); }),
+    ]).then(function () { state.err = errs.join("；"); render(force === true); });
+  }
+  // 改任務或步驟：成功就重新讀一次再重畫；失敗把訊息顯示在上面那一列
+  function change(path, data, done) {
+    return post(path, data).then(function () { if (done) done(); return load(true); }, function (e) {
+      state.err = e.message; render(true);
+      document.getElementById("bar").scrollIntoView({ block: "nearest" });
+    });
+  }
+  // 台北的今天（YYYY-MM-DD）與離期限還有幾天
+  function daysLeft(due) {
+    var today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    return Math.round((Date.parse(due + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400e3);
+  }
+  // 做到哪一步：第一個進行中的，沒有就第一個待做的。略過的不算步數
+  function progress(t) {
+    var live = t.steps.filter(function (s) { return s.status !== "skipped"; });
+    var cur = live.filter(function (s) { return s.status === "doing"; })[0] || live.filter(function (s) { return s.status === "todo"; })[0] || null;
+    return { live: live, n: live.length, done: live.filter(function (s) { return s.status === "done"; }).length, k: cur ? live.indexOf(cur) + 1 : 0, cur: cur };
+  }
+  function field(label, node) { return el("label", { class: "field" }, label, node); }
+  // 新增或編輯任務的表單；欄位的值放在 state.edit.v，背景重畫時不會掉
+  function taskForm(t) {
+    var v = state.edit.v, box = el("div", { class: "card" });
+    function input(key, attrs) {
+      var n = el("input", Object.assign({ type: "text" }, attrs, { oninput: function () { v[key] = n.value; } }));
+      n.value = v[key]; return n;
+    }
+    var st = el("select", { onchange: function () { v.status = st.value; } });
+    Object.keys(TASK).forEach(function (k) { st.append(el("option", { value: k, text: TASK[k] })); });
+    st.value = v.status;
+    var note = el("textarea", { maxlength: "2000", oninput: function () { v.note = note.value; } });
+    note.value = v.note;
+    var save = el("button", { class: "main", text: t ? "儲存" : "新增任務", onclick: function () {
+      var body = { title: v.title, students: v.students, pages: v.pages.split(/[\s,，、]+/).filter(Boolean), due: v.due || null, note: v.note, status: v.status };
+      if (t) body.id = t.id;
+      save.disabled = true;
+      change("/tasks", body, function () { state.edit = null; });
+    } });
+    box.append(el("div", { class: "who", text: t ? "編輯任務" : "新增任務" }),
+      field("任務名稱", input("title", { maxlength: "200" })),
+      field("學生（姓名與年級）", input("students", { maxlength: "200" })),
+      field("頁面代號（用空白或逗號分開，例如 rms-guide rms-ringdown；「現在等誰」看這些頁面的回饋）", input("pages", { autocapitalize: "none", spellcheck: "false" })),
+      field("期限（可不填）", input("due", { type: "date" })),
+      field("狀態", st), field("備註", note),
+      el("div", { class: "bar", style: "margin:10px 0 0" }, save,
+        el("button", { text: "取消", onclick: function () { state.edit = null; render(true); } }),
+        t ? el("button", { text: "刪除這個任務", onclick: function () {
+          if (confirm("刪除「" + t.title + "」和它的 " + t.steps.length + " 個步驟？刪了救不回來。")) change("/task-delete", { task_id: t.id }, function () { state.edit = null; });
+        } }) : null));
+    return box;
+  }
+  function editTask(t) {
+    state.edit = t
+      ? { id: t.id, v: { title: t.title, students: t.students, pages: t.pages.join(" "), due: t.due || "", note: t.note, status: t.status } }
+      : { id: 0, v: { title: "", students: "", pages: "", due: "", note: "", status: "active" } };
+    render(true);
+  }
+  // 展開後的步驟：狀態、備註可以直接改，連結開須知的那一節
+  function stepRow(s, live) {
+    var k = live.indexOf(s), sel = el("select", { "aria-label": "狀態", onchange: function () { change("/task-step", { id: s.id, status: sel.value }); } });
+    Object.keys(STEP).forEach(function (x) { sel.append(el("option", { value: x, text: STEP[x] })); });
+    sel.value = s.status;
+    var note = el("input", { type: "text", maxlength: "1000", placeholder: "備註", "aria-label": "備註", onchange: function () { change("/task-step", { id: s.id, note: note.value }); } });
+    note.value = s.note;
+    return el("div", { class: "step " + s.status },
+      el("div", { class: "srow" },
+        el("span", { class: "mark", text: k >= 0 ? (k + 1) + "." : "–" }),
+        el("span", { class: "stitle", text: s.title }),
+        /^[a-z0-9][a-z0-9-]*(#[A-Za-z0-9_-]+)?$/.test(s.link) ? el("a", { href: "/slides/lab/" + s.link, target: "_blank", rel: "noopener", text: "看須知" }) : null),
+      el("div", { class: "srow" }, sel, note,
+        el("button", { class: "link", text: "刪除", onclick: function () { if (confirm("刪除這個步驟？\n" + s.title)) change("/task-delete", { step_id: s.id }); } })));
+  }
+  function taskCard(t) {
+    if (state.edit && state.edit.id === t.id) return taskForm(t);
+    var p = progress(t), a = t.activity, card = el("div", { class: "card" });
+    var left = t.due ? daysLeft(t.due) : null, late = left !== null && left <= 3 && t.status !== "done";
+    card.append(el("div", { class: "thead" }, el("strong", { class: "ttitle", text: t.title }),
+      el("span", { class: "badge" + (t.status === "done" ? " done" : ""), text: TASK[t.status] || t.status })));
+    if (t.students) card.append(el("div", { class: "muted", text: t.students }));
+    card.append(el("div", { class: "now", text: !p.n ? "還沒有步驟" : p.cur ? "第 " + p.k + " 步，共 " + p.n + " 步：" + p.cur.title : "全部完成（共 " + p.n + " 步）" }));
+    card.append(el("div", { class: "prog" },
+      el("div", { class: "pbar" }, el("i", { style: "width:" + (p.n ? Math.round(100 * p.done / p.n) : 0) + "%" })),
+      el("span", { class: "muted", text: "完成 " + p.done + " / " + p.n })));
+    card.append(el("div", { class: "meta" },
+      el("span", {}, "現在等誰：", el("span", { class: "badge" + (a.waiting === "reply" ? " wait" : ""), text: WAIT[a.waiting] || "—" })),
+      el("span", {}, "最後動靜：", a.lastAt
+        ? el("button", { class: "link", text: when(a.lastAt), title: "看這一串", onclick: function () { showFeedback(t, a.lastThread); } })
+        : "還沒有回饋"),
+      t.due ? el("span", { class: late ? "badge report" : "", text: "期限 " + t.due +
+        (t.status === "done" ? "" : left < 0 ? "（已過 " + (-left) + " 天）" : left === 0 ? "（今天）" : "（剩 " + left + " 天）") }) : null));
+    if (t.note) card.append(linked("text", t.note));
+    card.append(el("div", { class: "bar", style: "margin:8px 0 0" },
+      el("button", { class: state.open[t.id] ? "on" : "", "aria-expanded": state.open[t.id] ? "true" : "false", text: (state.open[t.id] ? "收起步驟" : "看步驟") + "（" + t.steps.length + "）",
+        onclick: function () { state.open[t.id] = !state.open[t.id]; render(true); } }),
+      el("button", { text: "看回饋（" + a.threads + (a.open ? "，等回覆 " + a.open : "") + "）", onclick: function () { showFeedback(t, 0); } }),
+      el("button", { text: "編輯", onclick: function () { editTask(t); } })));
+    if (!state.open[t.id]) return card;
+    var steps = el("div", { class: "steps" });
+    t.steps.forEach(function (s) { steps.append(stepRow(s, p.live)); });
+    var d = adds[t.id] || (adds[t.id] = { title: "", link: "" });
+    var title = el("input", { type: "text", maxlength: "300", placeholder: "新步驟的名稱", "aria-label": "新步驟的名稱", oninput: function () { d.title = title.value; } });
+    var link = el("input", { type: "text", maxlength: "170", placeholder: "須知代號#錨點（可不填）", "aria-label": "須知的頁面代號與錨點", autocapitalize: "none", spellcheck: "false", oninput: function () { d.link = link.value; } });
+    title.value = d.title; link.value = d.link;
+    steps.append(el("div", { class: "step" }, el("div", { class: "srow add" }, title, link,
+      el("button", { text: "新增步驟", onclick: function () {
+        if (!title.value.trim()) return;
+        change("/task-step", { task_id: t.id, title: title.value, link: link.value }, function () { delete adds[t.id]; });
+      } }))));
+    card.append(steps);
+    return card;
+  }
+  // 切到「回饋」，只看這個任務的頁面；thread 不是 0 就捲到那一則
+  function showFeedback(t, thread) {
+    state.pages = { title: t.title, codes: t.pages }; state.filter = "all"; state.jump = thread || 0;
+    setTab("feedback");
+  }
+  function renderTasks(bar, list) {
+    bar.replaceChildren(
+      el("button", { class: "main", text: "新增任務", onclick: function () { editTask(null); } }),
+      el("button", { text: "重新整理", onclick: load }),
+      state.err ? el("span", { class: "err", text: state.err }) : "");
+    list.replaceChildren();
+    if (state.edit && !state.edit.id) list.append(taskForm(null));
+    if (!state.tasks.length && !state.edit) list.append(el("div", { class: "muted", text: "還沒有任務。按「新增任務」建立，或請助理用 scripts/lab-tasks.mjs 匯入。" }));
+    state.tasks.forEach(function (t) { list.append(taskCard(t)); });
   }
   // force：送出、選圖之後一定重畫；背景更新時正在打字就不重畫
   function render(force) {
-    var typing = document.activeElement && document.activeElement.tagName === "TEXTAREA" && document.activeElement.value;
+    var act = document.activeElement, tag = act ? act.tagName : "";
+    var typing = ((tag === "TEXTAREA" || (tag === "INPUT" && act.type !== "file")) && act.value) || tag === "SELECT";
     if (typing && force !== true) return;
     var bar = document.getElementById("bar"), list = document.getElementById("list");
-    var open = state.items.filter(function (x) { return x.status === "open"; }).length;
+    var waiting = state.items.filter(function (x) { return x.status === "open"; }).length;
+    document.getElementById("tabs").replaceChildren(
+      el("button", { class: state.tab === "tasks" ? "on" : "", text: "任務總覽", onclick: function () { setTab("tasks"); } }),
+      el("button", { class: state.tab === "feedback" ? "on" : "", text: "回饋" + (waiting ? "（等回覆 " + waiting + "）" : ""), onclick: function () { setTab("feedback"); } }));
+    document.getElementById("hint").textContent = HINT[state.tab];
+    if (state.tab === "tasks") return renderTasks(bar, list);
+    // 從任務總覽點過來時只看那個任務的頁面
+    var all = state.items.filter(function (x) { return !state.pages || state.pages.codes.indexOf(x.page) >= 0; });
+    var open = all.filter(function (x) { return x.status === "open"; }).length;
     bar.replaceChildren(
       el("button", { class: state.filter === "open" ? "on" : "", text: "等回覆（" + open + "）", onclick: function () { state.filter = "open"; render(); } }),
-      el("button", { class: state.filter === "all" ? "on" : "", text: "全部（" + state.items.length + "）", onclick: function () { state.filter = "all"; render(); } }),
+      el("button", { class: state.filter === "all" ? "on" : "", text: "全部（" + all.length + "）", onclick: function () { state.filter = "all"; render(); } }),
       el("button", { text: "重新整理", onclick: load }),
+      state.pages ? el("span", { class: "badge", text: "只看「" + state.pages.title + "」的頁面" }) : null,
+      state.pages ? el("button", { text: "看全部頁面", onclick: function () { state.pages = null; render(true); } }) : null,
       state.err ? el("span", { class: "err", text: state.err }) : "");
-    var items = state.items.filter(function (x) { return state.filter === "all" || x.status === "open"; });
+    var items = all.filter(function (x) { return state.filter === "all" || x.status === "open"; });
     list.replaceChildren();
     if (!items.length) list.append(el("div", { class: "muted", text: state.filter === "open" ? "目前沒有等回覆的。" : "還沒有任何回饋。" }));
     items.forEach(function (it) {
-      var card = el("div", { class: "card" });
+      var card = el("div", { class: "card", id: "fb-" + it.id });
       card.append(el("div", { class: "meta" },
         el("span", { class: "badge" + (it.kind === "report" ? " report" : ""), text: KIND[it.kind] || it.kind }),
         el("span", { text: when(it.at) }), el("span", { text: it.author || "未署名" }),
@@ -190,7 +375,7 @@ details{font-size:13px;color:var(--muted)}
         req.then(function () {
           d.photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
           delete drafts[it.id]; state.err = "";
-          return api("/feedback").then(function (x) { state.items = x.items || []; }, function (e) { state.err = e.message; }).then(function () { render(true); });
+          return load(true);   // 任務總覽的「現在等誰」也跟著更新
         }, function (e) { send.disabled = false; state.err = e.message; render(true); });
       } });
       var flip = el("button", { text: it.status === "closed" ? "重新打開" : "標為已結束", onclick: function () {
@@ -201,6 +386,9 @@ details{font-size:13px;color:var(--muted)}
       card.append(el("div", { class: "bar", style: "margin:8px 0 0" }, send, flip));
       list.append(card);
     });
+    var target = state.jump && document.getElementById("fb-" + state.jump);
+    state.jump = 0;
+    if (target) target.scrollIntoView({ block: "start" });
   }
   load();
   setInterval(function () { if (document.visibilityState === "visible") load(); }, 60000);

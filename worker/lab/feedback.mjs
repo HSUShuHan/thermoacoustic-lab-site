@@ -5,8 +5,10 @@
 // 回覆可以附圖（R2 鍵 labfb/<則>/r<回覆>/<n>）：老師、助理的回覆和學生的追問都可以。
 // 通知信：新的提問與回報、學生在舊的一則底下追問，寄給老師；老師或助理回覆，寄給學生（表單留的信箱，
 // 沒留就用姓名查 lab_members）。學生的信箱只回給管理 token，不回給學生 token（那把 token 是全頁共用的）。
+// 任務總覽（/tasks、/task-step、/task-delete，只有管理 token 能用）在 tasks.mjs，schema 見 migrations/0022。
 import { fail, json, sha256 } from "../class/util.mjs";
 import { sendMail } from "../class/mail.mjs";
+import { listTasks, saveTask, saveStep, removeTask } from "./tasks.mjs";
 
 const STUDENT_HASH = "a919440d205a5315f6aecc1ccd56e04423b70058372bd4579a189eed070e1f68";
 const ADMIN_HASH = "f4b5693189599e12264f4b2974a3eb22b960a3d84f1b896642b7d07336a510c5";
@@ -277,6 +279,10 @@ export async function handleLabApi(request, env, url, ctx) {
     if (path === "/reply" && method === "POST") return await reply(request, env, role, ctx);
     if (path === "/photo" && method === "GET") return await photo(env, url);
     if (path === "/status" && method === "POST" && role === "admin") return await setStatus(request, env);
+    if (path === "/tasks" && method === "GET" && role === "admin") return await listTasks(env);
+    if (path === "/tasks" && method === "POST" && role === "admin") return await saveTask(request, env);
+    if (path === "/task-step" && method === "POST" && role === "admin") return await saveStep(request, env);
+    if (path === "/task-delete" && method === "POST" && role === "admin") return await removeTask(request, env);
   } catch (e) {
     return fail(500, "server_error", "伺服器出錯了，請再試一次；還是不行就直接找老師。");
   }
