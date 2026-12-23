@@ -26,6 +26,7 @@ const exchange = byRole("exchange");
 const ra = byRole("research-assistant");
 const alumni = byRole("alumni");
 const degreeEn: Record<string, string> = {
+  副學士: "Assoc.",
   學士: "B.S.",
   碩士: "M.S.",
   博士: "Ph.D.",
@@ -34,7 +35,11 @@ const degreeEn: Record<string, string> = {
 const alumniYears = [
   ...new Set(alumni.map((m) => (m.data.graduated ?? "").slice(0, 4))),
 ].sort((a, b) => b.localeCompare(a));
-const degreeOrder = ["學士", "碩士", "博士"];
+const degreeOrder = ["副學士", "學士", "碩士", "博士"];
+// Project students (B.S. undergraduates, junior-college associate degree):
+// shown as project teams rather than individual cards
+const isProjectStudent = (m: (typeof alumni)[number]) =>
+  m.data.degree === "學士" || m.data.degree === "副學士";
 const alumniDegrees = degreeOrder.filter((d) =>
   alumni.some((m) => m.data.degree === d),
 );
@@ -63,28 +68,55 @@ const pct = (n: number, max: number) => Math.round((n / max) * 100);
 const projectSlugs = [
   ...new Set(
     alumni
-      .filter((m) => m.data.degree === "學士")
+      .filter(isProjectStudent)
       .map((m) => m.data.related_pubs[0])
       .filter((s): s is string => !!s),
   ),
 ];
-const alumniTeams = projectSlugs.map((slug) => {
+const gradYear = (m: (typeof alumni)[number]) =>
+  (m.data.graduated ?? "").slice(0, 4);
+const topicOf = (m: (typeof alumni)[number]) =>
+  m.data.interests_en[0] ?? m.data.interests[0] ?? "";
+const pubTeams = projectSlugs.map((slug) => {
   const members = alumni
     .filter((m) => m.data.related_pubs.includes(slug))
     .sort((a, b) => a.data.order - b.data.order);
-  const year = (
-    members.find((m) => m.data.degree === "學士")?.data.graduated ?? ""
-  ).slice(0, 4);
+  const lead = members.find(isProjectStudent);
+  const year = lead ? gradYear(lead) : "";
   const award = members.find((m) => m.data.award_en ?? m.data.award_zh);
-  return { slug, pub: pubMap.get(slug), members, year, award };
+  return {
+    slug,
+    pub: pubMap.get(slug),
+    topic: "",
+    members,
+    year,
+    degree: lead?.data.degree ?? "學士",
+    award,
+  };
 });
+// Project teams without a publication yet: grouped by graduation year and
+// project topic (interests[0])
+const unpublished = alumni
+  .filter((m) => isProjectStudent(m) && !m.data.related_pubs[0])
+  .sort((a, b) => a.data.order - b.data.order);
+const topicKey = (m: (typeof alumni)[number]) =>
+  `${gradYear(m)}|${m.data.interests[0] ?? ""}`;
+const topicTeams = [...new Set(unpublished.map(topicKey))].map((key) => {
+  const members = unpublished.filter((m) => topicKey(m) === key);
+  return {
+    slug: key,
+    pub: undefined,
+    topic: topicOf(members[0]),
+    members,
+    year: gradYear(members[0]),
+    degree: members[0].data.degree ?? "學士",
+    award: members.find((m) => m.data.award_en ?? m.data.award_zh),
+  };
+});
+const alumniTeams = [...pubTeams, ...topicTeams];
 const mastersInYear = (year: string) =>
   alumni
-    .filter(
-      (m) =>
-        (m.data.graduated ?? "").slice(0, 4) === year &&
-        m.data.degree !== "學士",
-    )
+    .filter((m) => gradYear(m) === year && !isProjectStudent(m))
     .sort((a, b) => a.data.order - b.data.order);
 const teamsInYear = (year: string) =>
   alumniTeams.filter((t) => t.year === year);
@@ -464,14 +496,16 @@ const teamTopic = (team: typeof undergrad) =>
                   <div
                     class="rounded-lg border border-brand-100 p-4"
                     data-year={year}
-                    data-degree="學士"
+                    data-degree={team.degree}
                   >
                     <p class="text-xs uppercase tracking-wide text-brand-400">
-                      Undergraduate project
+                      {team.degree === "副學士"
+                        ? "Junior-college project"
+                        : "Undergraduate project"}
                     </p>
-                    {team.pub && (
+                    {(team.pub?.title_en ?? team.pub?.title ?? team.topic) && (
                       <p class="mt-0.5 text-sm font-medium text-brand-800">
-                        {team.pub.title_en ?? team.pub.title}
+                        {team.pub?.title_en ?? team.pub?.title ?? team.topic}
                       </p>
                     )}
                     <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">

@@ -26,7 +26,10 @@ const alumni = byRole("alumni");
 const alumniYears = [
   ...new Set(alumni.map((m) => m.data.academic_year ?? "")),
 ].sort((a, b) => b.localeCompare(a));
-const degreeOrder = ["學士", "碩士", "博士"];
+const degreeOrder = ["副學士", "學士", "碩士", "博士"];
+// 專題生（大學部學士、五專副學士）：以專題組呈現，不列個人卡片
+const isProjectStudent = (m: (typeof alumni)[number]) =>
+  m.data.degree === "學士" || m.data.degree === "副學士";
 const alumniDegrees = degreeOrder.filter((d) =>
   alumni.some((m) => m.data.degree === d),
 );
@@ -51,24 +54,51 @@ const pct = (n: number, max: number) => Math.round((n / max) * 100);
 const projectSlugs = [
   ...new Set(
     alumni
-      .filter((m) => m.data.degree === "學士")
+      .filter(isProjectStudent)
       .map((m) => m.data.related_pubs[0])
       .filter((s): s is string => !!s),
   ),
 ];
-const alumniTeams = projectSlugs.map((slug) => {
+const pubTeams = projectSlugs.map((slug) => {
   const members = alumni
     .filter((m) => m.data.related_pubs.includes(slug))
     .sort((a, b) => a.data.order - b.data.order);
-  const year =
-    members.find((m) => m.data.degree === "學士")?.data.academic_year ?? "";
+  const lead = members.find(isProjectStudent);
+  const year = lead?.data.academic_year ?? "";
   const award = members.find((m) => m.data.award_zh);
-  return { slug, pub: pubMap.get(slug), members, year, award };
+  return {
+    slug,
+    pub: pubMap.get(slug),
+    topic: "",
+    members,
+    year,
+    degree: lead?.data.degree ?? "學士",
+    award,
+  };
 });
+// 尚無論文的專題組：依畢業學年度與專題題目（interests[0]）分組
+const unpublished = alumni
+  .filter((m) => isProjectStudent(m) && !m.data.related_pubs[0])
+  .sort((a, b) => a.data.order - b.data.order);
+const topicKey = (m: (typeof alumni)[number]) =>
+  `${m.data.academic_year ?? ""}|${m.data.interests[0] ?? ""}`;
+const topicTeams = [...new Set(unpublished.map(topicKey))].map((key) => {
+  const members = unpublished.filter((m) => topicKey(m) === key);
+  return {
+    slug: key,
+    pub: undefined,
+    topic: members[0].data.interests[0] ?? "",
+    members,
+    year: members[0].data.academic_year ?? "",
+    degree: members[0].data.degree ?? "學士",
+    award: members.find((m) => m.data.award_zh),
+  };
+});
+const alumniTeams = [...pubTeams, ...topicTeams];
 const mastersInYear = (year: string) =>
   alumni
     .filter(
-      (m) => (m.data.academic_year ?? "") === year && m.data.degree !== "學士",
+      (m) => (m.data.academic_year ?? "") === year && !isProjectStudent(m),
     )
     .sort((a, b) => a.data.order - b.data.order);
 const teamsInYear = (year: string) =>
@@ -436,14 +466,14 @@ const undergradTeams = (() => {
                   <div
                     class="rounded-lg border border-brand-100 p-4"
                     data-year={year}
-                    data-degree="學士"
+                    data-degree={team.degree}
                   >
                     <p class="text-xs uppercase tracking-wide text-brand-400">
-                      大學部專題
+                      {team.degree === "副學士" ? "五專專題" : "大學部專題"}
                     </p>
-                    {team.pub && (
+                    {(team.pub?.title ?? team.topic) && (
                       <p class="mt-0.5 text-sm font-medium text-brand-800">
-                        {team.pub.title}
+                        {team.pub?.title ?? team.topic}
                       </p>
                     )}
                     <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
