@@ -57,7 +57,8 @@ const pageData = {
   semester: course.semester,
   generated,
   included,
-  public: included.filter((k) => k === "total"),
+  // 發布包可用 public 指定公開直條圖的項目（例如總成績還不是最終值時給 [] 先不公開）
+  public: data.public ?? included.filter((k) => k === "total"),
   stats,
   detail: `/${detailRel}`,
 };
