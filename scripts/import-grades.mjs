@@ -6,7 +6,9 @@
 // 學號只保留末三碼（***127；由工具在匯出時遮蔽）；姓名、系級欄為選用（PI 2026-11-06 決定放姓名，頁面在課程密碼之後）。
 // 可加 --draft-out <path> 另存未加密的明細頁草稿到 repo 外供預覽。
 // 加 --draft-only 時只產生草稿：不寫 src/data/grades、不動 public/（還不想上線時用）。
-// 欄位：daily 平時成績、mid 期中考、final 期末考、roll 點名加分、lab 實驗作業加分、total 學期總成績。
+// 欄位：daily 平時成績、mid 期中考、final 期末考、roll 點名加分、lab 實驗作業加分、total 學期總成績、
+// tip 實驗作業建議（每列 { max, rec }：做完實驗作業最多可到幾分、是否建議做）。
+// 發布包可用 labels／subs 覆寫欄名與欄名下的小字（例如實驗作業還沒算進去時，total 改稱「目前總成績」）。
 // 發布包的 included 是已有分數的欄位；pending 是先留欄位、尚未公布的項目（表格顯示「—」）。
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -69,8 +71,8 @@ if (!draftOnly) {
 }
 
 // 2) 明細頁
-const label = { daily: "平時成績", mid: "期中考", final: "期末考", roll: "點名加分", lab: "實驗作業加分", total: "學期總成績" };
-const order = ["daily", "mid", "final", "roll", "lab", "total"];
+const label = { daily: "平時成績", mid: "期中考", final: "期末考", roll: "點名加分", lab: "實驗作業加分", total: "學期總成績", tip: "實驗作業", ...(data.labels ?? {}) };
+const order = ["daily", "mid", "final", "roll", "lab", "total", "tip"];
 const pending = (data.pending ?? []).filter((k) => !included.includes(k));
 const cols = order.filter((k) => included.includes(k) || pending.includes(k));
 // 外加項目（加在學期總成績上）不畫直條圖、不標不及格
@@ -87,17 +89,19 @@ const calloutHtml = weights.daily
   ? `<div class="callout sum">學期總成績 ＝ ${["daily", "mid", "final"]
       .filter((k) => weights[k])
       .map((k) => `${label[k]} <b>${weights[k]}%</b>`)
-      .join(" ＋ ")}${hasBonus ? `<span>${cols.filter((k) => bonus.has(k)).map((k) => label[k]).join("、")}另外加在學期總成績上（上限 100 分）。</span>` : ""}</div>`
+      .join(" ＋ ")}${hasBonus ? `<span>${[...cols.filter((k) => bonus.has(k)).map((k) => label[k]), ...(cols.includes("tip") && !cols.includes("lab") ? ["實驗作業加分"] : [])].join("、")}另外加在學期總成績上（上限 100 分）。</span>` : ""}</div>`
   : cols
       .filter((k) => weights[k])
       .map((k) => `<div class="callout">${label[k]}佔學期總成績 <b>${weights[k]}%</b></div>`)
       .join("\n");
-const sub = (k) => (bonus.has(k) ? "外加" : k === "total" ? "上限 100" : weights[k] ? `${weights[k]}%` : "");
+const sub = (k) => data.subs?.[k] ?? (bonus.has(k) ? "外加" : k === "total" ? "上限 100" : weights[k] ? `${weights[k]}%` : "");
 const absentIn = (r, k) => (k === "mid" && r.absent) || r[`absent_${k}`];
 const cell = (r, k) => {
   if (pending.includes(k)) return `<td class="p">—</td>`;
   const v = r[k];
   if (v === null || v === undefined) return absentIn(r, k) ? `<td class="a">缺考</td>` : `<td>—</td>`;
+  if (k === "tip") return `<td${v.rec ? ' class="t"' : ""}>${v.rec ? "<b>建議做</b>" : ""}<small>最多到 ${v.max} 分</small></td>`;
+  if (k === "roll" && r.rollN !== undefined) return `<td>${v > 0 ? "+" : ""}${v}<small>出席 ${r.rollN}／${r.rollDays} 天</small></td>`;
   if (bonus.has(k)) return `<td>${v > 0 ? "+" : ""}${v}</td>`;
   const extra = k === "daily" && r.dailyN !== undefined ? `<small>作答 ${r.dailyN} 次</small>` : "";
   return `<td${v < 60 ? ' class="f"' : ""}>${v}${extra}</td>`;
@@ -160,6 +164,7 @@ p.note{font-size:12px;color:#6b7280;margin:4px 0 0}
 th small,td small{display:block;font-size:11px;font-weight:400;color:#6b7280;white-space:nowrap}
 td small{color:#9ca3af}th,td{white-space:nowrap}
 td.p{color:#cbd5e1}
+td.t{background:#fff7ed}td.t b{color:#dc2626}td.t small{color:#6b7280}
 </style></head><body>
 <h1>${course.name ?? course.slug} <small>${course.semester} ${course.klass ?? ""}</small></h1>
 <div class="rule"></div>
