@@ -7,7 +7,7 @@
 // 可加 --draft-out <path> 另存未加密的明細頁草稿到 repo 外供預覽。
 // 加 --draft-only 時只產生草稿：不寫 src/data/grades、不動 public/（還不想上線時用）。
 // 欄位：daily 平時成績、mid 期中考、final 期末考、roll 點名加分、lab 實驗作業加分、total 學期總成績、
-// tip 實驗作業建議（每列 { max, rec }：做完實驗作業最多可到幾分、是否建議做）。
+// tip 實驗作業建議（每列 { max, rec, retake }：做完實驗作業最多可到幾分、是否建議做、加分後仍不及格）。
 // 發布包可用 labels／subs 覆寫欄名與欄名下的小字（例如實驗作業還沒算進去時，total 改稱「目前總成績」）。
 // 發布包的 included 是已有分數的欄位；pending 是先留欄位、尚未公布的項目（表格顯示「—」）。
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
@@ -100,7 +100,7 @@ const cell = (r, k) => {
   if (pending.includes(k)) return `<td class="p">—</td>`;
   const v = r[k];
   if (v === null || v === undefined) return absentIn(r, k) ? `<td class="a">缺考</td>` : `<td>—</td>`;
-  if (k === "tip") return `<td${v.rec ? ' class="t"' : ""}>${v.rec ? "<b>建議做</b>" : ""}<small>最多到 ${v.max} 分</small></td>`;
+  if (k === "tip") return `<td${v.rec ? ' class="t"' : v.retake ? ' class="r"' : ""}>${v.rec ? "<b>建議做</b>" : v.retake ? "<b>歡迎明年來修</b>" : ""}<small>最多到 ${v.max} 分</small></td>`;
   if (k === "roll" && r.rollN !== undefined) return `<td>${v > 0 ? "+" : ""}${v}<small>出席 ${r.rollN}／${r.rollDays} 天</small></td>`;
   if (bonus.has(k)) return `<td>${v > 0 ? "+" : ""}${v}</td>`;
   const extra = k === "daily" && r.dailyN !== undefined ? `<small>作答 ${r.dailyN} 次</small>` : "";
@@ -165,6 +165,7 @@ th small,td small{display:block;font-size:11px;font-weight:400;color:#6b7280;whi
 td small{color:#9ca3af}th,td{white-space:nowrap}
 td.p{color:#cbd5e1}
 td.t{background:#fff7ed}td.t b{color:#dc2626}td.t small{color:#6b7280}
+td.r{background:#f3f4f6}td.r b{color:#4b5563}
 </style></head><body>
 <h1>${course.name ?? course.slug} <small>${course.semester} ${course.klass ?? ""}</small></h1>
 <div class="rule"></div>
